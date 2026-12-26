@@ -45,6 +45,10 @@
       "type": "info"
     },
     {
+      "text": "Stock template mail service: the Debian template ships a stock Postfix (or Exim/sendmail on some images) already enabled on loopback port 25 with a stock configuration that has no submission service. The wrapper stops and disables any such pre-existing host mail service before the upstream installer runs, so the iRedMail Postfix is the only SMTP listener; verification then enables, starts and, if needed, restarts postfix, dovecot and nginx and waits for ports 25/587/993/443 before reporting success. Upstream runs detached from stdin (its final cleanup questions can never consume the caller terminal) and keeps the installer firewall answers (AUTO_CLEANUP_REPLACE_FIREWALL_RULES=n).",
+      "type": "info"
+    },
+    {
       "text": "Host firewall: the installer deliberately does not replace nftables rules (AUTO_CLEANUP_REPLACE_FIREWALL_RULES=n) because in an unprivileged LXC the container cannot manage host firewalling. Open 25 (SMTP), 587 (submission/STARTTLS), 993 (IMAPS), 143 (IMAP/STARTTLS), 110/995 (POP3) and 443 (webmail/iRedAdmin) on the host firewall or router towards this container, and publish MX, SPF, DKIM, DMARC and rDNS records for IREDMAIL_HOSTNAME. Without correct PTR/rDNS and SPF/DKIM, outgoing mail will be rejected or spam-scored by receivers.",
       "type": "warning"
     },

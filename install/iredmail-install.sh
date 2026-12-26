@@ -110,10 +110,11 @@ iredmail_gen_password() {
 iredmail_assert_safe_value() {
   local value="$1" name="$2"
   case "$value" in
-  *"'"* | *'$'* | *'`'* | *[[:space:]]* | *'\'*)
+  *"'"* | *'$'* | *'`'* | *[[:space:]]* | *\\*)
     printf 'ERROR: %s contains a character that is unsafe in the iRedMail config file\n' "$name" >&2
     return 1
     ;;
+  *) ;;
   esac
 }
 
@@ -185,6 +186,59 @@ iredmail_download() {
   fi
 }
 
+# Stop and disable any mail service the container template already
+# ships, before the upstream installer runs. The Debian template
+# includes a stock Postfix (other images ship Exim or sendmail)
+# listening on loopback port 25 with a stock configuration that has
+# no submission service on 587. Upstream only removes a sendmail
+# binary (AUTO_CLEANUP_REMOVE_SENDMAIL); it never stops a stock
+# Postfix or Exim. Leaving that stock master running keeps port 25
+# bound by the wrong configuration and prevents the iRedMail
+# Postfix from owning the port, which is exactly the active but
+# port-less postfix the verification below used to report. The
+# units are stopped and disabled rather than masked, because
+# upstream installs and manages the same postfix unit path and
+# verification enables and starts it explicitly. Units that do
+# not exist are skipped, so this is a no-op on a clean template.
+iredmail_stop_host_mta() {
+  local unit
+  local listing
+  for unit in postfix exim4 sendmail; do
+    listing="$(systemctl list-unit-files --no-legend "${unit}.service" 2>/dev/null || true)"
+    if [[ -n "${listing}" ]]; then
+      systemctl stop "${unit}" 2>/dev/null || true
+      systemctl disable "${unit}" 2>/dev/null || true
+      systemctl reset-failed "${unit}" 2>/dev/null || true
+    fi
+  done
+}
+
+# Report whether a TCP port is listening locally. Prefer the kernel
+# socket table (ss); fall back to a loopback connect probe so the
+# answer stays meaningful even when ss is unavailable.
+iredmail_port_listening() {
+  local port="$1"
+  local listeners
+  listeners="$(ss -H -ltn 2>/dev/null || true)"
+  grep -Eq ":${port}[[:space:]]" <<<"${listeners}" && return 0
+  (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
+}
+
+# Wait briefly for a port to start listening. Daemons upstream
+# starts are normally ready at once, but a just-restarted Postfix
+# or Dovecot can need a few seconds to bind its ports; judging on
+# the first check alone would turn a slow start into a failure.
+iredmail_wait_port() {
+  local port="$1"
+  local tries=0
+  while [[ "${tries}" -lt 6 ]]; do
+    iredmail_port_listening "${port}" && return 0
+    sleep 2
+    tries=$((tries + 1))
+  done
+  iredmail_port_listening "${port}"
+}
+
 iredmail_verify_services() {
   # The upstream installer *enables* services and tells the operator to
   # reboot to start them all, so units such as iredadmin/iredapd are
@@ -193,32 +247,71 @@ iredmail_verify_services() {
   # end state), then judge by is-active. MariaDB's unit name depends on
   # the package upstream chose (mariadb-server on Debian 13); accept
   # either alias.
+  systemctl daemon-reload 2>/dev/null || true
   local failed=""
   local unit
   for unit in postfix dovecot nginx iredadmin iredapd amavis clamav-daemon fail2ban; do
-    if ! systemctl is-active --quiet "$unit" 2>/dev/null; then
-      systemctl start "$unit" 2>/dev/null || true
-    fi
-    if ! systemctl is-active --quiet "$unit" 2>/dev/null; then
-      failed="${failed} ${unit}"
-    fi
+    systemctl enable "${unit}" 2>/dev/null || true
+    systemctl start "${unit}" 2>/dev/null || true
+    systemctl is-active --quiet "${unit}" 2>/dev/null || failed="${failed} ${unit}"
   done
   if ! systemctl is-active --quiet mariadb 2>/dev/null && ! systemctl is-active --quiet mysql 2>/dev/null; then
+    systemctl enable mariadb 2>/dev/null || systemctl enable mysql 2>/dev/null || true
     systemctl start mariadb 2>/dev/null || systemctl start mysql 2>/dev/null || true
   fi
   if ! systemctl is-active --quiet mariadb 2>/dev/null && ! systemctl is-active --quiet mysql 2>/dev/null; then
     failed="${failed} mariadb/mysql"
   fi
-  if [[ -n "$failed" ]]; then
-    printf 'ERROR: expected iRedMail services not active:%s; check journalctl -u <unit> and %s/iRedMail-%s.log\n' "$failed" "$IREDMAIL_WORK_DIR" "$IREDMAIL_VERSION" >&2
-    return 1
-  fi
-  for port in 25 587 993; do
-    if ! ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":${port}$"; then
-      printf 'ERROR: expected mail port %s is not listening (postfix/dovecot); check journalctl -u postfix -u dovecot\n' "$port" >&2
-      return 1
+  # Judge inactive units and missing listeners together, with one
+  # restart cycle. A stock template Postfix that survived into the
+  # install reports active while only ever binding the stock
+  # configuration (port 25, no submission service), so restarting
+  # postfix, dovecot and nginx against the iRedMail configuration
+  # is what makes 587 appear. Port 443 is included because the web
+  # interfaces live there and the install is only healthy when
+  # nginx actually serves them. The failed list is recomputed after
+  # the restart, so a unit healed by the restart is not reported.
+  local missing="${failed}"
+  local port
+  local attempt=0
+  while [[ "${attempt}" -lt 2 ]]; do
+    missing="${failed}"
+    for port in 25 587 993 443; do
+      iredmail_wait_port "${port}" || missing="${missing} ${port}"
+    done
+    [[ -z "${missing}" || "${attempt}" -ge 1 ]] && break
+    printf 'INFO: mail services or ports not ready:%s; restarting postfix, dovecot and nginx\n' "${missing}" >&2
+    systemctl restart postfix 2>/dev/null || true
+    systemctl restart dovecot 2>/dev/null || true
+    systemctl restart nginx 2>/dev/null || true
+    sleep 5
+    attempt=$((attempt + 1))
+    failed=""
+    for unit in postfix dovecot nginx iredadmin iredapd amavis clamav-daemon fail2ban; do
+      systemctl is-active --quiet "${unit}" 2>/dev/null || failed="${failed} ${unit}"
+    done
+    if ! systemctl is-active --quiet mariadb 2>/dev/null && ! systemctl is-active --quiet mysql 2>/dev/null; then
+      failed="${failed} mariadb/mysql"
     fi
   done
+  # Clear failed flags left by transient one-shot runs during the
+  # upstream install (for example its manual freshclam run
+  # colliding with the ClamAV daemon) before judging, so a stale
+  # flag cannot mask an otherwise healthy install.
+  local failed_units
+  failed_units="$(systemctl --failed --no-legend --no-pager 2>/dev/null | awk '{print $1}' | paste -sd ' ' -)" || true
+  if [[ -n "${failed_units}" ]]; then
+    printf 'INFO: clearing failed systemd units:%s\n' "${failed_units}" >&2
+    systemctl reset-failed 2>/dev/null || true
+  fi
+  if [[ -n "${failed}" ]]; then
+    printf 'ERROR: expected iRedMail services not active:%s; check journalctl -u <unit> and %s/iRedMail-%s.log\n' "${failed}" "$IREDMAIL_WORK_DIR" "$IREDMAIL_VERSION" >&2
+    return 1
+  fi
+  if [[ -n "${missing}" ]]; then
+    printf 'ERROR: expected mail port%s is not listening (postfix/dovecot/nginx); check journalctl -u postfix -u dovecot -u nginx\n' "${missing}" >&2
+    return 1
+  fi
 }
 
 iredmail_install() {
@@ -268,12 +361,24 @@ iredmail_install() {
   chmod 0400 "${IREDMAIL_WORK_DIR}/config"
   iredmail_write_credentials "$IREDMAIL_CREDENTIALS_FILE" || return 1
 
+  # Free the mail ports before upstream configures its own stack:
+  # a template Postfix or Exim already bound to port 25 otherwise
+  # survives the install, and the iRedMail Postfix never owns 587.
+  iredmail_stop_host_mta
+
   msg_info "Running the official iRedMail installer (unattended; this installs Postfix, Dovecot, MariaDB, Nginx, Roundcube and iRedAdmin)"
   # AUTO_INSTALL_WITHOUT_CONFIRM is consumed by the dialog path only; with
   # an existing config the installer goes straight to installation. The
   # cleanup answers keep firewall rules untouched (nftables needs host
   # privileges an unprivileged LXC cannot grant) and skip the RHEL-only
   # MySQL config replacement. See PR notes on the nftables decision.
+  # The installer is detached from stdin: its final cleanup questions
+  # (such as replacing firewall rules) must never consume or block on
+  # the caller's terminal or pipe. With stdin at end-of-file the
+  # installer falls back to its default answers, which match the
+  # AUTO_CLEANUP answers above (firewall rules untouched). Without
+  # this detach a question printed under the pipeline gets answered
+  # from whatever the harness feeds the container instead.
   (
     cd "$IREDMAIL_WORK_DIR"
     AUTO_USE_EXISTING_CONFIG_FILE=y \
@@ -282,7 +387,7 @@ iredmail_install() {
       AUTO_CLEANUP_REPLACE_FIREWALL_RULES=n \
       AUTO_CLEANUP_RESTART_FIREWALL=n \
       AUTO_CLEANUP_REPLACE_MYSQL_CONFIG=n \
-      bash iRedMail.sh
+      bash iRedMail.sh </dev/null
   ) || {
     printf 'ERROR: official iRedMail installer failed; see %s/iRedMail-%s.log\n' "$IREDMAIL_WORK_DIR" "$IREDMAIL_VERSION" >&2
     return 1
@@ -291,7 +396,7 @@ iredmail_install() {
 
   msg_info "Verifying iRedMail services and mail ports"
   iredmail_verify_services || return 1
-  msg_ok "Verified iRedMail services (postfix/dovecot listening on 25/587/993)"
+  msg_ok "Verified iRedMail services (postfix/dovecot listening on 25/587/993/443)"
 }
 
 if [[ -z "${IREDMAIL_TEST_STUB_FUNCTIONS:-}" ]]; then
@@ -307,6 +412,7 @@ if [[ -z "${IREDMAIL_TEST_STUB_FUNCTIONS:-}" ]]; then
   $STD apt-get install -y \
     ca-certificates \
     curl \
+    iproute2 \
     gnupg2 \
     openssl \
     perl \

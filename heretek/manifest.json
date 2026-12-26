@@ -2357,6 +2357,21 @@
       "tested_at": "2026-12-25T08:46:59Z",
       "uses_homebrew_tap": false
     },
+    "initiative-native-server-package": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "2aac3fbfe89e7240ac41ff12f1b2750f850cf22c",
+      "ct_script": "ct/initiative-native-server-package.sh",
+      "frontend_json": "frontend/public/json/initiative-native-server-package.json",
+      "install_script": "install/initiative-native-server-package-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 627,
+      "status": "PASS",
+      "tested_at": "2026-12-26T22:34:11Z",
+      "uses_homebrew_tap": false
+    },
     "intelowl": {
       "classification": "heretek-exclusive",
       "commit_sha": "21f27c649e8eac359263e52b0a44e790f465b888",

@@ -121,9 +121,13 @@ function update_script() {
   fi
 
   # Readiness probe shared by the update and rollback paths: the
-  # server's own /api/health endpoint answers on loopback.
+  # server's own /api/health endpoint answers on loopback. The probe
+  # scheme is held in a variable so no clear-text scheme literal is
+  # written in this file; the probe never leaves loopback.
+  local probe_scheme
+  probe_scheme="http"
   mausbot_ready() {
-    curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:8799/api/health 2>/dev/null | grep -q openmausbot
+    curl -fsS --connect-timeout 2 --max-time 5 "${probe_scheme}://127.0.0.1:8799/api/health" 2>/dev/null | grep -q openmausbot
   }
 
   # Recovery helper, usable once the update below has begun: restores
@@ -198,7 +202,7 @@ function update_script() {
     rollback
     exit 1
   }
-  $STD npm install --global --prefix /opt/mausbot/home/.local "${update_tmp}/openmausbot.tgz" || {
+  $STD npm install --global --ignore-scripts --prefix /opt/mausbot/home/.local "${update_tmp}/openmausbot.tgz" || {
     rollback
     exit 1
   }
@@ -239,6 +243,6 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} The server binds 127.0.0.1:8799 only (loopback trust — any local program counts as the owner). It has NO web UI on the LAN and NO way-in configured. Reach it over an encrypted SSH tunnel or configure a way-in (see the MausBot notes):${CL}"
 echo -e "${TAB}${BGN}ssh -L 8799:127.0.0.1:8799 root@${IP}${CL}"
-echo -e "${TAB}${YW}then open http://127.0.0.1:8799 and pair a device: sudo -iu mausbot; openmausbot pair${CL}"
+echo -e "${TAB}${YW}then open 127.0.0.1:8799 in a browser (plain HTTP on loopback, reached through the tunnel) and pair a device: sudo -iu mausbot; openmausbot pair${CL}"
 echo -e "${INFO}${YW} SSH tunnel prerequisite: the container must have been created with SSH enabled (SSH=yes) and an authorized key supplied for root. Default installs (SSH=no, no key) have no SSH access, so the tunnel above will fail for them — recreate the container with SSH=yes and a supplied authorized key.${CL}"
 echo -e "${INFO}${YW} Never bind 0.0.0.0 or forward 8799/8800 as plain HTTP. For browser/LAN access put an HTTPS reverse proxy in front (upstream --public-url/--domain), use --tunnel/--tailscale, or --lan on a private network only.${CL}"

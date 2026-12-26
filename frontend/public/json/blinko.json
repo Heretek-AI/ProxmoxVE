@@ -1,0 +1,56 @@
+{
+  "name": "Blinko",
+  "slug": "blinko",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 1111,
+  "documentation": "https://docs.blinko.space/",
+  "website": "https://blinko.space",
+  "logo": "https://raw.githubusercontent.com/blinkospace/blinko/main/app/public/logo.png",
+  "config_path": "/opt/blinko/.env",
+  "description": "Blinko is an open-source, self-hosted AI-powered card note-taking app for quickly capturing and organizing fleeting thoughts, with Markdown support, tags, sharing, and RAG-based natural-language search. Upstream deploys the web server as a Docker image (Docker Hub blinkospace/blinko) with a PostgreSQL + pgvector sidecar, so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs upstream's Compose deployment shape: blinko on port 1111, pgvector/pgvector:pg16, the image tag pinned in /opt/blinko/.env, the PostgreSQL password generated per install and passed to the database container as a Docker secret, and uploads bind-mounted at /opt/blinko/data. The stack is wrapped in blinko.service (Type=oneshot, docker compose up/down). The GitHub release .deb/AppImage assets are the Tauri desktop client, not the web server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/blinko.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default account is created. Open the web UI at http://<container-ip>:1111 after install and register the first account — it becomes the superadmin. Registration is then closed unless re-enabled in the app settings.",
+      "type": "info"
+    },
+    {
+      "text": "A random NEXTAUTH_SECRET and PostgreSQL password are generated at install and stored in /opt/blinko/.env inside the container (mode 600); the password is also written to /opt/blinko/pg_password.txt (mode 600) as the Docker secret the postgres container reads. They are never committed. Rotating NEXTAUTH_SECRET logs out every user; rotating the database password requires updating .env, pg_password.txt and DATABASE_URL together.",
+      "type": "info"
+    },
+    {
+      "text": "PostgreSQL 16 with the pgvector extension (pgvector/pgvector:pg16) runs inside the same container as a Compose sidecar; uploads and attachments live in the bind-mounted /opt/blinko/data. Back up a stopped stack (systemctl stop blinko), or copy /opt/blinko/data plus a pg_dumpall of the blinko-db volume, before upgrading.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new blinkospace/blinko:<tag> image is pulled before the running stack is touched, a pre-update snapshot (data directory copy and .env) is kept at /opt/blinko/backups/pre-update-<oldtag>-<timestamp>/ for manual recovery, the stack is recreated, and the pin in .env is rolled back if the new release never becomes healthy on port 1111. Downgrades are refused.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. Manage the stack with systemctl start/stop blinko or docker compose in /opt/blinko; logs via journalctl -u blinko and docker compose logs.",
+      "type": "info"
+    }
+  ]
+}

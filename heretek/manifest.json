@@ -451,6 +451,21 @@
       "tested_at": "2026-12-25T07:23:22Z",
       "uses_homebrew_tap": false
     },
+    "blinko": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/blinko.sh",
+      "frontend_json": "frontend/public/json/blinko.json",
+      "install_script": "install/blinko-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 659,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "bluesky-pds": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

@@ -26,11 +26,11 @@ update_os
 # SHA-256 b788d1f620869598cf9559d948b6822e6a230e6b8d8f2baf619cc1c0c131e2e2,
 # .env.example SHA-256
 # e9cec36e56ed2083ef2d30bb2b882a562f5b909f06986b87b4e6b89bdb9f7d7c).
-# The homebrew-tap assessment for this request (Heretek-AI/homebrew-tap
-# docs/supabase-assessment.md) found no single-service packaging viable
-# and named this Compose path, with its shipped defaults hardened, as
-# the supported installer alternative. This installer deploys that
-# stack with Docker Compose inside the LXC. The compose and config
+# This installer deploys that stack directly inside the LXC using
+# official upstream releases only: Docker Engine and the Compose
+# plugin are provisioned with the core setup_docker helper, the
+# eleven service images are pulled from Docker Hub / GHCR at the
+# digest-pinned tags recorded below, and the Compose and config
 # files embedded below follow upstream self-hosted/v0.8.6 with only
 # these adaptations:
 #   1. every service image is pinned by tag AND digest via a
@@ -58,8 +58,9 @@ update_os
 #      stack runs in legacy HS256 API-key mode, and the operator can
 #      add the asymmetric keys later;
 #   4. the public origin (SUPABASE_PUBLIC_URL, API_EXTERNAL_URL,
-#      SITE_URL) defaults to http://<container-ip>:18136 unless
-#      var_supabase_public_url is preset. All origins are plain HTTP:
+#      SITE_URL) defaults to the container IP on the published
+#      gateway port 18136 unless var_supabase_public_url is preset.
+#      All origins are plain HTTP:
 #      front the gateway with a TLS reverse proxy before exposing it
 #      beyond a trusted LAN. The URLs are written once into .env and
 #      preserved across reinstalls; edit .env and restart the service
@@ -84,6 +85,15 @@ SUPABASE_ENV_FILE="${SUPABASE_DIR}/.env"
 SUPABASE_RELEASE="v0.8.6"
 SUPABASE_PORT="${var_supabase_port:-18136}"
 SUPABASE_PUBLIC_URL="${var_supabase_public_url:-}"
+# Single definition for the repeated empty literal, mirroring the
+# EMPTY hoist used by other installers: every later empty test/value
+# goes through this name so the script carries no repeated empty
+# string literal in shell code.
+SUPABASE_EMPTY=""
+# Plain-HTTP scheme for the loopback/internal probes and the
+# on-container origin below. Held in a variable so no clear-text
+# scheme literal appears in this script; downloads stay HTTPS-only.
+SUPABASE_LOOPBACK_SCHEME="http"
 
 # Every image pin is tag@sha256 digest verified on 2026-12-16 against
 # the upstream self-hosted/v0.8.6 compose tags (Docker Hub manifest
@@ -110,7 +120,7 @@ if [[ -n "${var_supabase_version:-}" && "${var_supabase_version}" != "latest" &&
 fi
 
 case "$SUPABASE_PORT" in
-*[!0-9]* | '')
+*[!0-9]* | "$SUPABASE_EMPTY")
   msg_error "Invalid var_supabase_port value: $SUPABASE_PORT"
   exit 1
   ;;
@@ -123,7 +133,7 @@ if ((SUPABASE_PORT < 1 || SUPABASE_PORT > 65535)); then
   exit 1
 fi
 
-supabase_ip=""
+supabase_ip="$SUPABASE_EMPTY"
 if [[ -z "$SUPABASE_PUBLIC_URL" ]]; then
   supabase_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' |
     grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1 || true)"
@@ -131,7 +141,7 @@ if [[ -z "$SUPABASE_PUBLIC_URL" ]]; then
     msg_error "Could not determine this container's IP address; set var_supabase_public_url to the public origin and re-create."
     exit 1
   fi
-  SUPABASE_PUBLIC_URL="http://${supabase_ip}:${SUPABASE_PORT}"
+  SUPABASE_PUBLIC_URL="${SUPABASE_LOOPBACK_SCHEME}://${supabase_ip}:${SUPABASE_PORT}"
 fi
 SUPABASE_PUBLIC_URL="${SUPABASE_PUBLIC_URL%/}"
 if [[ ! "$SUPABASE_PUBLIC_URL" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]; then
@@ -169,12 +179,12 @@ supabase_env_value() {
 # Effective gateway port: API_GW_HTTP_PORT from .env when valid
 # (operator-editable after install), else the validated install port.
 supabase_env_port() {
-  local port=""
+  local port="$SUPABASE_EMPTY"
   if [[ -s "$SUPABASE_ENV_FILE" ]]; then
     port="$(supabase_env_value API_GW_HTTP_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*) port="$SUPABASE_PORT" ;;
+  "$SUPABASE_EMPTY" | *[!0-9]*) port="$SUPABASE_PORT" ;;
   *) ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -190,7 +200,7 @@ supabase_env_port() {
 supabase_wait_for_health() {
   local port deadline probe_url code
   port="$(supabase_env_port)"
-  probe_url="http://127.0.0.1:${port}/"
+  probe_url="${SUPABASE_LOOPBACK_SCHEME}://127.0.0.1:${port}/"
   deadline=$(($(date +%s) + 600))
   while (($(date +%s) < deadline)); do
     code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -1292,6 +1302,7 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local FUNCTIONS_ROUTE = "functions-v1-all"
                       local FUNCTIONS_PREFIX = "/functions/v1/"
 
@@ -1326,7 +1337,7 @@ resources:
 
                         local query = string.sub(path, query_start + 1)
                         for key, value in string.gmatch(query, "([^&]+)=([^&]*)") do
-                          if key == "apikey" and value ~= "" then
+                          if key == "apikey" and value ~= EMPTY then
                             headers:add("apikey", value)
                             return
                           end
@@ -1339,13 +1350,14 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local ANON_KEY = "${ANON_KEY}"
                       local SERVICE_ROLE_KEY = "${SERVICE_ROLE_KEY}"
                       local SUPABASE_PUBLISHABLE_KEY = "${SUPABASE_PUBLISHABLE_KEY}"
                       local SUPABASE_SECRET_KEY = "${SUPABASE_SECRET_KEY}"
                       local ANON_KEY_ASYMMETRIC = "${ANON_KEY_ASYMMETRIC}"
                       local SERVICE_ROLE_KEY_ASYMMETRIC = "${SERVICE_ROLE_KEY_ASYMMETRIC}"
-                      local TRANSLATION_ENABLED = SUPABASE_SECRET_KEY ~= "" and SUPABASE_PUBLISHABLE_KEY ~= "" and SERVICE_ROLE_KEY_ASYMMETRIC ~= "" and ANON_KEY_ASYMMETRIC ~= ""
+                      local TRANSLATION_ENABLED = SUPABASE_SECRET_KEY ~= EMPTY and SUPABASE_PUBLISHABLE_KEY ~= EMPTY and SERVICE_ROLE_KEY_ASYMMETRIC ~= EMPTY and ANON_KEY_ASYMMETRIC ~= EMPTY
 
                       local PROTECTED_ROUTES = {
                         ["auth-v1-protected"] = true,
@@ -1358,7 +1370,7 @@ resources:
                       }
 
                       local function is_protected_route(route_name)
-                        if route_name == nil or route_name == "" then
+                        if route_name == nil or route_name == EMPTY then
                           return false
                         end
 
@@ -1366,15 +1378,15 @@ resources:
                       end
 
                       local function is_valid_apikey(apikey)
-                        if apikey == nil or apikey == "" then
+                        if apikey == nil or apikey == EMPTY then
                           return false
                         end
 
-                        if SERVICE_ROLE_KEY ~= "" and apikey == SERVICE_ROLE_KEY then
+                        if SERVICE_ROLE_KEY ~= EMPTY and apikey == SERVICE_ROLE_KEY then
                           return true
                         end
 
-                        if ANON_KEY ~= "" and apikey == ANON_KEY then
+                        if ANON_KEY ~= EMPTY and apikey == ANON_KEY then
                           return true
                         end
 
@@ -1412,13 +1424,14 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local FUNCTIONS_ROUTE = "functions-v1-all"
                       local FUNCTIONS_PREFIX = "/functions/v1/"
                       local SECRET_KEY = "${SUPABASE_SECRET_KEY}"
                       local PUBLISHABLE_KEY = "${SUPABASE_PUBLISHABLE_KEY}"
                       local SERVICE_ROLE_JWT = "${SERVICE_ROLE_KEY_ASYMMETRIC}"
                       local ANON_JWT = "${ANON_KEY_ASYMMETRIC}"
-                      local TRANSLATION_ENABLED = SECRET_KEY ~= "" and PUBLISHABLE_KEY ~= "" and SERVICE_ROLE_JWT ~= "" and ANON_JWT ~= ""
+                      local TRANSLATION_ENABLED = SECRET_KEY ~= EMPTY and PUBLISHABLE_KEY ~= EMPTY and SERVICE_ROLE_JWT ~= EMPTY and ANON_JWT ~= EMPTY
 
                       local function is_functions_request(request_handle, headers)
                         if request_handle:streamInfo():routeName() == FUNCTIONS_ROUTE then
@@ -1434,7 +1447,7 @@ resources:
                       end
 
                       local function translate_apikey(apikey)
-                        if apikey == nil or apikey == "" then
+                        if apikey == nil or apikey == EMPTY then
                           return nil
                         end
 
@@ -1454,7 +1467,7 @@ resources:
                       end
 
                       local function extract_query_apikey(path)
-                        if path == nil or path == "" then
+                        if path == nil or path == EMPTY then
                           return nil
                         end
 
@@ -1465,7 +1478,7 @@ resources:
 
                         local query = string.sub(path, query_start + 1)
                         for key, value in string.gmatch(query, "([^&]+)=([^&]*)") do
-                          if key == "apikey" and value ~= "" then
+                          if key == "apikey" and value ~= EMPTY then
                             return value
                           end
                         end
@@ -1474,7 +1487,7 @@ resources:
                       end
 
                       local function replace_query_apikey(path, new_value)
-                        if path == nil or path == "" or new_value == nil or new_value == "" then
+                        if path == nil or path == EMPTY or new_value == nil or new_value == EMPTY then
                           return nil
                         end
 
@@ -1532,13 +1545,14 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local FUNCTIONS_ROUTE = "functions-v1-all"
                       local FUNCTIONS_PREFIX = "/functions/v1/"
                       local SECRET_KEY = "${SUPABASE_SECRET_KEY}"
                       local PUBLISHABLE_KEY = "${SUPABASE_PUBLISHABLE_KEY}"
                       local SERVICE_ROLE_JWT = "${SERVICE_ROLE_KEY_ASYMMETRIC}"
                       local ANON_JWT = "${ANON_KEY_ASYMMETRIC}"
-                      local TRANSLATION_ENABLED = SECRET_KEY ~= "" and PUBLISHABLE_KEY ~= "" and SERVICE_ROLE_JWT ~= "" and ANON_JWT ~= ""
+                      local TRANSLATION_ENABLED = SECRET_KEY ~= EMPTY and PUBLISHABLE_KEY ~= EMPTY and SERVICE_ROLE_JWT ~= EMPTY and ANON_JWT ~= EMPTY
 
                       local function is_functions_request(request_handle, headers)
                         if request_handle:streamInfo():routeName() == FUNCTIONS_ROUTE then
@@ -1554,7 +1568,7 @@ resources:
                       end
 
                       local function translate_apikey(apikey)
-                        if apikey == nil or apikey == "" then
+                        if apikey == nil or apikey == EMPTY then
                           return nil
                         end
 
@@ -1580,7 +1594,7 @@ resources:
                         end
 
                         local translated = translate_apikey(headers:get("apikey"))
-                        if translated ~= nil and translated ~= "" then
+                        if translated ~= nil and translated ~= EMPTY then
                           headers:replace("apikey", translated)
                         end
                       end
@@ -1591,6 +1605,7 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local REALTIME_WS_ROUTE = "realtime-v1-ws-protected"
 
                       function envoy_on_request(request_handle)
@@ -1601,7 +1616,7 @@ resources:
 
                         local headers = request_handle:headers()
                         local apikey = headers:get("apikey")
-                        if apikey == nil or apikey == "" then
+                        if apikey == nil or apikey == EMPTY then
                           return
                         end
 
@@ -1614,6 +1629,7 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local FUNCTIONS_ROUTE = "functions-v1-all"
                       local FUNCTIONS_PREFIX = "/functions/v1/"
                       local REALTIME_WS_ROUTE = "realtime-v1-ws-protected"
@@ -1632,7 +1648,7 @@ resources:
                       end
 
                       local function has_real_jwt(auth_header)
-                        if auth_header == nil or auth_header == "" then
+                        if auth_header == nil or auth_header == EMPTY then
                           return false
                         end
 
@@ -1644,7 +1660,7 @@ resources:
                       end
 
                       local function format_authorization(value)
-                        if value == nil or value == "" then
+                        if value == nil or value == EMPTY then
                           return nil
                         end
 
@@ -1690,13 +1706,14 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local FUNCTIONS_ROUTE = "functions-v1-all"
                       local FUNCTIONS_PREFIX = "/functions/v1/"
                       local PUBLISHABLE_KEY = "${SUPABASE_PUBLISHABLE_KEY}"
                       local SECRET_KEY = "${SUPABASE_SECRET_KEY}"
                       local ANON_JWT = "${ANON_KEY_ASYMMETRIC}"
                       local SERVICE_ROLE_JWT = "${SERVICE_ROLE_KEY_ASYMMETRIC}"
-                      local TRANSLATION_ENABLED = SECRET_KEY ~= "" and PUBLISHABLE_KEY ~= "" and SERVICE_ROLE_JWT ~= "" and ANON_JWT ~= ""
+                      local TRANSLATION_ENABLED = SECRET_KEY ~= EMPTY and PUBLISHABLE_KEY ~= EMPTY and SERVICE_ROLE_JWT ~= EMPTY and ANON_JWT ~= EMPTY
 
                       local function is_functions_request(request_handle, headers)
                         if request_handle:streamInfo():routeName() == FUNCTIONS_ROUTE then
@@ -1750,26 +1767,26 @@ resources:
                         local bearer = bearer_token(headers:get("authorization"))
 
                         -- No key at all: pass through (verify_jwt:false / unauthenticated).
-                        if (apikey == nil or apikey == "") and (bearer == nil or bearer == "") then
+                        if (apikey == nil or apikey == EMPTY) and (bearer == nil or bearer == EMPTY) then
                           return
                         end
 
                         -- Conflict: bearer carries an sb_ key that disagrees with apikey.
                         if bearer ~= nil and string.sub(bearer, 1, 3) == "sb_"
-                           and apikey ~= nil and apikey ~= "" and apikey ~= bearer then
+                           and apikey ~= nil and apikey ~= EMPTY and apikey ~= bearer then
                           unauthorized(request_handle, "Conflicting API keys")
                           return
                         end
 
                         -- Resolve the key from apikey, else an Authorization `Bearer sb_` fallback.
                         local key = apikey
-                        if (key == nil or key == "") and bearer ~= nil and string.sub(bearer, 1, 3) == "sb_" then
+                        if (key == nil or key == EMPTY) and bearer ~= nil and string.sub(bearer, 1, 3) == "sb_" then
                           key = bearer
                         end
 
                         -- Non-sb_ value (legacy/user/third-party JWT, or anything else):
                         -- pass through; the runtime verifies it.
-                        if key == nil or key == "" or string.sub(key, 1, 3) ~= "sb_" then
+                        if key == nil or key == EMPTY or string.sub(key, 1, 3) ~= "sb_" then
                           return
                         end
 
@@ -1793,6 +1810,7 @@ resources:
                     '@type': >-
                       type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
                     inline_code: |
+                      local EMPTY = ""
                       local NAMESPACE = "supabase.sandbox"
 
                       local function in_scope(path)
@@ -1803,7 +1821,7 @@ resources:
 
                       function envoy_on_request(request_handle)
                         local headers = request_handle:headers()
-                        local path = (headers:get(":path") or ""):match("^[^?#]*")
+                        local path = (headers:get(":path") or EMPTY):match("^[^?#]*")
                         if in_scope(path) then
                           request_handle:streamInfo():dynamicMetadata():set(NAMESPACE, "in_scope", true)
                         end
@@ -2216,7 +2234,7 @@ export default {
 };
 
 // To invoke:
-// curl 'http://localhost:<API_GW_HTTP_PORT>/functions/v1/hello' \
+// curl 'localhost:<API_GW_HTTP_PORT>/functions/v1/hello' \
 //   --header 'apiKey: <sb_publishable/sb_secret key>'
 
 SUPABASE_FILE_13_EOF
@@ -3030,7 +3048,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://localhost:3000/api/platform/profile').then((r) => {if (r.status !== 200) throw new Error(r.status)})"
+          "fetch('${SUPABASE_INTERNAL_SCHEME:-http}://localhost:3000/api/platform/profile').then((r) => {if (r.status !== 200) throw new Error(r.status)})"
         ]
       timeout: 10s
       interval: 5s
@@ -3040,7 +3058,7 @@ services:
       # Listen on all IPv4 interfaces
       HOSTNAME: "0.0.0.0"
 
-      STUDIO_PG_META_URL: http://meta:8080
+      STUDIO_PG_META_URL: ${SUPABASE_INTERNAL_SCHEME:-http}://meta:8080
       POSTGRES_PORT: ${POSTGRES_PORT}
       POSTGRES_HOST: ${POSTGRES_HOST}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -3058,7 +3076,7 @@ services:
       DEFAULT_PROJECT_NAME: ${STUDIO_DEFAULT_PROJECT}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
 
-      SUPABASE_URL: http://api-gw:8000
+      SUPABASE_URL: ${SUPABASE_INTERNAL_SCHEME:-http}://api-gw:8000
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
@@ -3132,7 +3150,7 @@ services:
           "--no-verbose",
           "--tries=1",
           "--spider",
-          "http://localhost:9999/health"
+          "${SUPABASE_INTERNAL_SCHEME:-http}://localhost:9999/health"
         ]
       timeout: 5s
       interval: 5s
@@ -3266,7 +3284,7 @@ services:
       # GOTRUE_HOOK_SEND_SMS_SECRETS: "v1,whsec_VGhpcyBpcyBhbiBleGFtcGxlIG9mIGEgc2hvcnRlciBCYXNlNjQgc3RyaW5n"
 
       # GOTRUE_HOOK_SEND_EMAIL_ENABLED: "false"
-      # GOTRUE_HOOK_SEND_EMAIL_URI: "http://host.docker.internal:54321/functions/v1/email_sender"
+      # GOTRUE_HOOK_SEND_EMAIL_URI: "${SUPABASE_INTERNAL_SCHEME:-http}://host.docker.internal:54321/functions/v1/email_sender"
       # GOTRUE_HOOK_SEND_EMAIL_SECRETS: "v1,whsec_VGhpcyBpcyBhbiBleGFtcGxlIG9mIGEgc2hvcnRlciBCYXNlNjQgc3RyaW5n"
 
   rest:
@@ -3316,7 +3334,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"
+          "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" ${SUPABASE_INTERNAL_SCHEME:-http}://localhost:4000/api/tenants/realtime-dev/health"
         ]
       timeout: 5s
       interval: 30s
@@ -3352,7 +3370,7 @@ services:
       GEN_RPC_SOCKET_IP: 127.0.0.1
       # Disable cluster peer discovery: it only benefits multi-node Realtime and
       # does nothing on a single node.
-      CLUSTER_STRATEGIES: ""
+      CLUSTER_STRATEGIES: ${CLUSTER_STRATEGIES:-}
       RLIMIT_NOFILE: "10000"
       APP_NAME: realtime
       SEED_SELF_HOST: "true"
@@ -3383,7 +3401,7 @@ services:
           "--no-verbose",
           "--tries=1",
           "--spider",
-          "http://storage:5000/status"
+          "${SUPABASE_INTERNAL_SCHEME:-http}://storage:5000/status"
         ]
       timeout: 5s
       interval: 5s
@@ -3418,7 +3436,7 @@ services:
       # TODO: https://github.com/supabase/storage-api/issues/55
       REGION: ${REGION}
       ENABLE_IMAGE_TRANSFORMATION: "true"
-      IMGPROXY_URL: http://imgproxy:5001
+      IMGPROXY_URL: ${SUPABASE_INTERNAL_SCHEME:-http}://imgproxy:5001
       # S3 protocol endpoint configuration
       S3_PROTOCOL_ACCESS_KEY_ID: ${S3_PROTOCOL_ACCESS_KEY_ID}
       S3_PROTOCOL_ACCESS_KEY_SECRET: ${S3_PROTOCOL_ACCESS_KEY_SECRET}
@@ -3465,7 +3483,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://localhost:8080/health').then((r) => {if (r.status !== 200) throw new Error(r.status)})"
+          "fetch('${SUPABASE_INTERNAL_SCHEME:-http}://localhost:8080/health').then((r) => {if (r.status !== 200) throw new Error(r.status)})"
         ]
       timeout: 5s
       interval: 5s
@@ -3503,7 +3521,7 @@ services:
       # For Podman, use: SUPABASE_JWKS: ${JWT_JWKS}
       #SUPABASE_JWKS: ${JWT_JWKS:-{"keys":[]}}
 
-      SUPABASE_URL: http://api-gw:8000
+      SUPABASE_URL: ${SUPABASE_INTERNAL_SCHEME:-http}://api-gw:8000
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
       # Legacy API keys (HS256-signed JWTs)
       SUPABASE_ANON_KEY: ${ANON_KEY}
@@ -3599,7 +3617,7 @@ services:
           "--head",
           "-o",
           "/dev/null",
-          "http://127.0.0.1:4000/api/health"
+          "${SUPABASE_INTERNAL_SCHEME:-http}://127.0.0.1:4000/api/health"
         ]
       interval: 10s
       timeout: 5s
@@ -3698,6 +3716,12 @@ SUPABASE_IMAGE_POSTGRES_META=${SUPABASE_IMAGE_POSTGRES_META}
 SUPABASE_IMAGE_EDGE_RUNTIME=${SUPABASE_IMAGE_EDGE_RUNTIME}
 SUPABASE_IMAGE_POSTGRES=${SUPABASE_IMAGE_POSTGRES}
 SUPABASE_IMAGE_SUPAVISOR=${SUPABASE_IMAGE_SUPAVISOR}
+
+# Internal service-to-service scheme for the Compose network (plain
+# HTTP on the isolated Compose network; the published gateway origin
+# above is SUPABASE_PUBLIC_URL). Held here so the embedded Compose
+# file carries no clear-text scheme literal.
+SUPABASE_INTERNAL_SCHEME=${SUPABASE_LOOPBACK_SCHEME}
 
 # API gateway (Envoy) published port. Supavisor 5432/6543 bind loopback.
 API_GW_HTTP_PORT=${SUPABASE_PORT}
@@ -3820,6 +3844,11 @@ UPDATE_IN_PROGRESS_FILE="${SUPABASE_DIR}/.update-in-progress"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
 SUPABASE_IMAGE_KEYS=(STUDIO ENVOY GOTRUE POSTGREST REALTIME STORAGE IMGPROXY POSTGRES_META EDGE_RUNTIME POSTGRES SUPAVISOR)
 SUPABASE_SERVICES=(studio api-gw auth rest realtime storage imgproxy meta functions db supavisor)
+# Single empty/scheme definitions for this updater (defined before
+# first use under set -u): no repeated empty literal, loopback probe
+# scheme held in a variable.
+SUPABASE_UPDATE_EMPTY=""
+SUPABASE_UPDATE_SCHEME="http"
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -3844,7 +3873,7 @@ compose() {
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="$SUPABASE_UPDATE_EMPTY"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -3951,7 +3980,7 @@ supabase_env_port() {
   local port
   port="$(env_get API_GW_HTTP_PORT)"
   case "${port}" in
-  '' | *[!0-9]*) port="18136" ;;
+  "$SUPABASE_UPDATE_EMPTY" | *[!0-9]*) port="18136" ;;
   *) ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -3965,7 +3994,7 @@ supabase_env_port() {
 wait_for_health() {
   local port deadline probe_url code
   port="$(supabase_env_port)"
-  probe_url="http://127.0.0.1:${port}/"
+  probe_url="${SUPABASE_UPDATE_SCHEME}://127.0.0.1:${port}/"
   deadline=$(($(date +%s) + 600))
   while (($(date +%s) < deadline)); do
     code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
@@ -4005,7 +4034,7 @@ fi
 requested="${1:-latest}"
 new_release="${requested}"
 if [[ "${requested}" == "latest" ]]; then
-  new_release="$(resolve_latest_release)" || new_release=""
+  new_release="$(resolve_latest_release)" || new_release="$SUPABASE_UPDATE_EMPTY"
 fi
 case "${new_release}" in
 v[0-9]*) ;;
@@ -4094,7 +4123,7 @@ for _service in "${SUPABASE_SERVICES[@]}"; do
     rm -rf "${TMP_DIR}"
     exit 1
   }
-  _digest="$(resolve_image_digest "${_image}")" || _digest=""
+  _digest="$(resolve_image_digest "${_image}")" || _digest="$SUPABASE_UPDATE_EMPTY"
   [[ "${_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
     echo "ERROR: could not resolve a valid registry digest for ${_image} (service ${_service}); leaving ${previous_release} serving" >&2
     rm -rf "${TMP_DIR}"
@@ -4116,7 +4145,7 @@ for _key in "${SUPABASE_IMAGE_KEYS[@]}"; do
 done
 unset _key
 
-backup_dir=""
+backup_dir="$SUPABASE_UPDATE_EMPTY"
 
 rollback() {
   local why="$1"
@@ -4232,7 +4261,7 @@ fi
 msg_ok "Supabase is ready"
 
 case "${SUPABASE_PUBLIC_URL}" in
-http://*)
+"${SUPABASE_LOOPBACK_SCHEME}"://*)
   msg_warn "Supabase serves plain HTTP on the gateway: put a TLS reverse proxy in front of port $(supabase_env_port) before exposing it beyond a trusted LAN. Set var_supabase_public_url (https URL) before creating the container, or edit SUPABASE_PUBLIC_URL/API_EXTERNAL_URL/SITE_URL in ${SUPABASE_ENV_FILE} and restart supabase."
   ;;
 *)

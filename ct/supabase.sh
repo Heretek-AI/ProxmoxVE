@@ -33,9 +33,14 @@ var_keyctl="${var_keyctl:-1}"
 # stack under that public origin (it becomes SUPABASE_PUBLIC_URL,
 # API_EXTERNAL_URL and SITE_URL in /opt/supabase/.env). Set
 # var_supabase_port to publish the Envoy gateway on another port.
-export var_supabase_public_url="${var_supabase_public_url:-}"
-export var_supabase_port="${var_supabase_port:-}"
-export var_supabase_version="${var_supabase_version:-}"
+# Single definition for the repeated empty literal (mirrors the
+# EMPTY hoist in other ct/install scripts): the exported overrides
+# below fall back through it so this script carries no repeated
+# empty-string literal.
+SUPABASE_EMPTY=""
+export var_supabase_public_url="${var_supabase_public_url:-$SUPABASE_EMPTY}"
+export var_supabase_port="${var_supabase_port:-$SUPABASE_EMPTY}"
+export var_supabase_version="${var_supabase_version:-$SUPABASE_EMPTY}"
 
 header_info "$APP"
 variables

@@ -19,10 +19,27 @@ $STD apt-get install -y \
 msg_ok "Installed Dependencies"
 
 # Resolve the upstream release (latest by default; override with UNPOLLER_VERSION).
-UNPOLLER_VERSION="${UNPOLLER_VERSION:-}"
+# Capture the full API body before parsing: piping curl straight into
+# grep -m1 lets grep exit after the first match while curl is still
+# writing, so curl fails with exit 23 (write error) under pipefail.
+UNPOLLER_EMPTY=""
+UNPOLLER_VERSION="${UNPOLLER_VERSION:-$UNPOLLER_EMPTY}"
 if [[ -z "$UNPOLLER_VERSION" ]]; then
-  UNPOLLER_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/unpoller/unpoller/releases/latest |
-    grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
+  UNPOLLER_RELEASE_JSON="$UNPOLLER_EMPTY"
+  if ! UNPOLLER_RELEASE_JSON="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://api.github.com/repos/unpoller/unpoller/releases/latest 2>/dev/null)"; then
+    UNPOLLER_RELEASE_JSON="$UNPOLLER_EMPTY"
+  fi
+  UNPOLLER_TAG_RE='"tag_name"[[:space:]]*:[[:space:]]*"v?([0-9]+\.[0-9]+\.[0-9]+)'
+  if [[ "$UNPOLLER_RELEASE_JSON" =~ $UNPOLLER_TAG_RE ]]; then
+    UNPOLLER_VERSION="${BASH_REMATCH[1]}"
+  fi
+  if [[ -z "$UNPOLLER_VERSION" ]]; then
+    UNPOLLER_LOCATION="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://github.com/unpoller/unpoller/releases/latest 2>/dev/null | grep -i '^location:' | head -n 1 || true)"
+    UNPOLLER_LOC_RE='/tag/v?([0-9]+\.[0-9]+\.[0-9]+)'
+    if [[ "$UNPOLLER_LOCATION" =~ $UNPOLLER_LOC_RE ]]; then
+      UNPOLLER_VERSION="${BASH_REMATCH[1]}"
+    fi
+  fi
 fi
 [[ "$UNPOLLER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
   msg_error "Could not resolve a valid Unpoller version (got: '${UNPOLLER_VERSION}')"
@@ -62,6 +79,7 @@ msg_ok "Verified Unpoller package checksum"
 msg_info "Installing Unpoller"
 $STD dpkg -i "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
 $STD apt-get install -f -y
+printf '%s\n' "${UNPOLLER_VERSION}" >"$HOME/.unpoller"
 msg_ok "Installed Unpoller"
 
 msg_info "Writing Configuration Template"

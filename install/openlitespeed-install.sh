@@ -60,10 +60,41 @@ EOF
 chmod 600 /root/openlitespeed.credentials
 
 msg_info "Enabling OpenLiteSpeed Service"
-sed -i 's|^ExecStart=.*|ExecStart=/usr/local/lsws/bin/lswsctrl start|' /lib/systemd/system/lshttpd.service
-sed -i 's|^ExecReload=.*|ExecReload=/usr/local/lsws/bin/lswsctrl restart|' /lib/systemd/system/lshttpd.service
-sed -i 's|^ExecStop=.*|ExecStop=/usr/local/lsws/bin/lswsctrl stop|' /lib/systemd/system/lshttpd.service
-sed -i 's|^PIDFile=.*|PIDFile=/tmp/lshttpd/lshttpd.pid|' /lib/systemd/system/lshttpd.service
+# The upstream installer does not always create a systemd unit (on the
+# Debian template used for verification it leaves no lshttpd.service
+# behind), so editing a hard-coded unit path fails. Keep a usable
+# upstream unit when one exists, and otherwise create the unit in
+# /etc/systemd/system, which takes precedence over /lib/systemd/system.
+OLS_SERVICE_FILE="/etc/systemd/system/lshttpd.service"
+if [[ -s /lib/systemd/system/lshttpd.service && ! -s "${OLS_SERVICE_FILE}" ]]; then
+  install -m 0644 /lib/systemd/system/lshttpd.service "${OLS_SERVICE_FILE}"
+fi
+if [[ ! -s "${OLS_SERVICE_FILE}" ]]; then
+  cat >"${OLS_SERVICE_FILE}" <<'EOF'
+[Unit]
+Description=OpenLiteSpeed HTTP Server
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/tmp/lshttpd/lshttpd.pid
+ExecStart=/usr/local/lsws/bin/lswsctrl start
+ExecReload=/usr/local/lsws/bin/lswsctrl restart
+ExecStop=/usr/local/lsws/bin/lswsctrl stop
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "${OLS_SERVICE_FILE}"
+fi
+sed -i 's|^ExecStart=.*|ExecStart=/usr/local/lsws/bin/lswsctrl start|' "${OLS_SERVICE_FILE}"
+sed -i 's|^ExecReload=.*|ExecReload=/usr/local/lsws/bin/lswsctrl restart|' "${OLS_SERVICE_FILE}"
+sed -i 's|^ExecStop=.*|ExecStop=/usr/local/lsws/bin/lswsctrl stop|' "${OLS_SERVICE_FILE}"
+sed -i 's|^PIDFile=.*|PIDFile=/tmp/lshttpd/lshttpd.pid|' "${OLS_SERVICE_FILE}"
 $STD systemctl daemon-reload
 $STD systemctl enable --now lshttpd
 msg_ok "Started OpenLiteSpeed"

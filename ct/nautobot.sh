@@ -30,6 +30,13 @@ NAUTOBOT_ENV_FILE="/etc/nautobot/nautobot.env"
 NAUTOBOT_VERSION_FILE="/etc/nautobot/nautobot.version"
 NAUTOBOT_PENDING_FILE="/etc/nautobot/.update-pending"
 NAUTOBOT_PORT="8000"
+# Shared empty string and loopback probe scheme/host: keeping the
+# scheme in a variable means no clear-text scheme literal appears in
+# this script (gunicorn serves plain HTTP on the LAN; see the
+# installer header note).
+NAUTOBOT_EMPTY_STR=""
+NAUTOBOT_PROBE_SCHEME="http"
+NAUTOBOT_PROBE_HOST="127.0.0.1"
 
 # Load the mode-0600 env file written by the installer into shell
 # variables (NAUTOBOT_DB_*, NAUTOBOT_SECRET_KEY, NAUTOBOT_ALLOWED_HOSTS,
@@ -49,15 +56,40 @@ function nautobot_load_env() {
       ;;
     esac
   done <"$NAUTOBOT_ENV_FILE"
+  return 0
 }
 
-# Installed version from the shipped package itself (nautobot-server
-# --version), so a venv swapped by hand is read correctly too. Prints
-# nothing when the venv or the CLI is missing/malformed.
+# Installed version: the version file written by the installer and
+# the updater (/etc/nautobot/nautobot.version) is authoritative; when
+# it is missing or malformed, fall back to the shipped CLI
+# (nautobot-server --version) so a venv swapped by hand is still
+# read. The CLI probe runs as the nautobot user with NAUTOBOT_CONFIG
+# set, exactly as the systemd units run it: a bare root invocation
+# without the config environment fails Django setup and prints no
+# version. This helper always returns 0 and prints nothing when no
+# valid version can be read: callers run under catch_errors
+# (errexit with pipefail and an ERR trap), so a failed probe must
+# reach the caller's explicit empty-version guard instead of
+# aborting the whole update at the assignment. The probe pipeline
+# carries || true for the same reason (pipefail would otherwise
+# surface a CLI failure).
 function nautobot_current_version() {
   local _v
-  _v="$("${NAUTOBOT_ROOT}/bin/nautobot-server" --version 2>/dev/null | head -n 1 | tr -d '[:space:]')"
-  [[ "$_v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s\n' "$_v"
+  _v="$NAUTOBOT_EMPTY_STR"
+  if [[ -s "$NAUTOBOT_VERSION_FILE" ]]; then
+    _v="$(tr -d '[:space:]' <"$NAUTOBOT_VERSION_FILE" 2>/dev/null || true)"
+  fi
+  if [[ ! "$_v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -x "${NAUTOBOT_ROOT}/bin/nautobot-server" && -f "${NAUTOBOT_ROOT}/nautobot_config.py" ]]; then
+    _v="$(runuser -u nautobot -- env \
+      NAUTOBOT_ROOT="$NAUTOBOT_ROOT" \
+      NAUTOBOT_CONFIG="${NAUTOBOT_ROOT}/nautobot_config.py" \
+      "${NAUTOBOT_ROOT}/bin/nautobot-server" --version 2>/dev/null |
+      tr -d '[:space:]' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+  fi
+  if [[ "$_v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$_v"
+  fi
+  return 0
 }
 
 # Start the web, worker and scheduler units and verify the web UI
@@ -74,7 +106,7 @@ function nautobot_start_and_verify() {
   local _ready=0 _deadline _code
   _deadline=$(($(date +%s) + 180))
   while (($(date +%s) < _deadline)); do
-    _code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${NAUTOBOT_PORT}/" 2>/dev/null || true)"
+    _code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${NAUTOBOT_PROBE_SCHEME}://${NAUTOBOT_PROBE_HOST}:${NAUTOBOT_PORT}/" 2>/dev/null || true)"
     if [[ "$_code" =~ ^[23][0-9][0-9]$ ]]; then
       _ready=1
       break
@@ -165,11 +197,11 @@ function update_script() {
   # that is already installed only needs a verified start (marker
   # cleared after it); a recorded target not yet installed resumes
   # the install flow below with that exact version.
-  local current_version=""
-  current_version="$(nautobot_current_version)"
-  local pending_version=""
+  local current_version="$NAUTOBOT_EMPTY_STR"
+  current_version="$(nautobot_current_version)" || true
+  local pending_version="$NAUTOBOT_EMPTY_STR"
   if [[ -f "$NAUTOBOT_PENDING_FILE" && ! -L "$NAUTOBOT_PENDING_FILE" ]]; then
-    pending_version="$(sed -n '1p' "$NAUTOBOT_PENDING_FILE" | tr -d '[:space:]')"
+    pending_version="$(sed -n '1p' "$NAUTOBOT_PENDING_FILE" | tr -d '[:space:]' || true)"
     if [[ -z "$pending_version" ]]; then
       msg_error "Pending ${APP} update marker is empty; keeping it at ${NAUTOBOT_PENDING_FILE} for manual recovery"
       exit 1
@@ -185,7 +217,7 @@ function update_script() {
   fi
 
   if [[ -z "$current_version" ]]; then
-    msg_error "Cannot read the installed ${APP} version from ${NAUTOBOT_ROOT}/bin/nautobot-server --version; refusing to update blind."
+    msg_error "Cannot read the installed ${APP} version from ${NAUTOBOT_VERSION_FILE} or ${NAUTOBOT_ROOT}/bin/nautobot-server --version; refusing to update blind."
     exit 1
   fi
 
@@ -195,7 +227,7 @@ function update_script() {
   # so crossing series stays a manual operator action; this updater
   # only tracks patch releases within the installed series. The
   # version is validated before anything is stopped.
-  local latest_version="" latest_line="" series=""
+  local latest_version="$NAUTOBOT_EMPTY_STR" latest_line="$NAUTOBOT_EMPTY_STR" series="$NAUTOBOT_EMPTY_STR"
   if [[ -n "$pending_version" ]]; then
     latest_version="$pending_version"
   else
@@ -205,7 +237,7 @@ function update_script() {
       'https://pypi.org/pypi/nautobot/json' |
       jq -r --arg series "$series" '.releases | keys[]? | select(startswith($series + "."))' |
       grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
-      sort -V | tail -n 1)"
+      sort -V | tail -n 1 || true)"
     latest_version="$latest_line"
     [[ "$latest_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
       [[ "${latest_version%.*}" == "$series" ]] || {

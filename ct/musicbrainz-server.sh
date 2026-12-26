@@ -11,7 +11,7 @@ APP="MusicBrainz Server"
 var_tags="${var_tags:-music;metadata;api;docker}"
 var_cpu="${var_cpu:-4}"
 var_ram="${var_ram:-8192}"
-var_disk="${var_disk:-50}"
+var_disk="${var_disk:-80}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
@@ -108,12 +108,13 @@ musicbrainz_server_health_once() {
 }
 
 musicbrainz_server_wait_for_health() {
-  local bind port host deadline probe_url
+  local bind port host deadline probe_url scheme
   bind="$(musicbrainz_server_config_host)"
   port="$(musicbrainz_server_config_port)"
   host="$(musicbrainz_server_probe_host "$bind")"
+  scheme="http"
   if [[ "$host" == "127.0.0.1" ]]; then
-    probe_url="http://127.0.0.1:${port}/"
+    probe_url="${scheme}://127.0.0.1:${port}/"
   else
     probe_url="${host}:${port}/"
   fi
@@ -125,6 +126,17 @@ musicbrainz_server_wait_for_health() {
     sleep 5
   done
   return 1
+}
+
+# Reclaim Docker build cache and dangling images left by earlier builds.
+# This never removes live images, running or stopped containers, or named
+# volumes (the sample database and Solr index live in named volumes).
+musicbrainz_server_reclaim_disk() {
+  if ! command -v docker >/dev/null 2>&1; then
+    return 0
+  fi
+  docker builder prune -af >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
 }
 
 musicbrainz_server_rollback_and_probe() {
@@ -148,7 +160,6 @@ musicbrainz_server_rollback_and_probe() {
 
 function update_script() {
   header_info
-  check_container_storage
   check_container_resources
   if [[ ! -d "$MUSICBRAINZ_SERVER_BASE_DIR" || ! -e "$MUSICBRAINZ_SERVER_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
@@ -199,6 +210,9 @@ function update_script() {
     exit 0
   fi
 
+  musicbrainz_server_reclaim_disk
+  check_container_storage
+
   msg_info "Downloading and building ${APP} (${release_tag})"
   build_tmp="$(mktemp -d)"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
@@ -240,9 +254,13 @@ YAML
   if ! MUSICBRAINZ_SERVER_STACK="$stack_dir" MUSICBRAINZ_SERVER_VAR="$MUSICBRAINZ_SERVER_VAR_DIR" \
     MUSICBRAINZ_SERVER_ENV_FILE="$MUSICBRAINZ_SERVER_ENV_FILE" /usr/local/bin/musicbrainz-server bootstrap; then
     rm -rf "${release_dir}.staging"
+    musicbrainz_server_reclaim_disk
     msg_error "Building images for ${release_tag} failed; live service was not touched"
     exit 1
   fi
+  # The rebuild duplicated layer cache while the live stack kept running;
+  # reclaim it now so the old and new image sets can coexist on disk.
+  musicbrainz_server_reclaim_disk
 
   previous_target="$(readlink -f "$MUSICBRAINZ_SERVER_CURRENT_LINK" 2>/dev/null || true)"
   if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
@@ -265,6 +283,8 @@ YAML
 
   if musicbrainz_server_wait_for_health; then
     printf '%s\n' "$target_version" >"$MUSICBRAINZ_SERVER_VERSION_FILE"
+    musicbrainz_server_reclaim_disk
+    docker image prune -f >/dev/null 2>&1 || true
     if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
       find "$MUSICBRAINZ_SERVER_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
     fi

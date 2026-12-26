@@ -32,11 +32,19 @@ function update_script() {
 
   if check_for_gh_release "unpoller" "unpoller/unpoller"; then
     msg_info "Updating Unpoller"
-    UNPOLLER_VERSION="${UNPOLLER_VERSION:-}"
-    if [[ -z "$UNPOLLER_VERSION" ]]; then
-      UNPOLLER_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/unpoller/unpoller/releases/latest |
-        grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
+    # check_for_gh_release already resolved the latest tag into
+    # CHECK_UPDATE_RELEASE; reuse it instead of re-querying the API
+    # with a curl | grep -m1 pipeline (grep exits early and curl
+    # then fails with exit 23 under pipefail). UNPOLLER_VERSION is
+    # an operator pin: when set it must match the resolved release.
+    UNPOLLER_EMPTY=""
+    UNPOLLER_RELEASE="${CHECK_UPDATE_RELEASE:-$UNPOLLER_EMPTY}"
+    UNPOLLER_PINNED="${UNPOLLER_VERSION:-$UNPOLLER_EMPTY}"
+    UNPOLLER_RESOLVED="${UNPOLLER_RELEASE#v}"
+    if [[ -n "$UNPOLLER_PINNED" && "$UNPOLLER_PINNED" != "latest" ]]; then
+      UNPOLLER_RESOLVED="${UNPOLLER_PINNED#v}"
     fi
+    UNPOLLER_VERSION="$UNPOLLER_RESOLVED"
     [[ "$UNPOLLER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
       msg_error "Could not resolve a valid Unpoller version (got: '${UNPOLLER_VERSION}')"
       exit 1
@@ -72,6 +80,7 @@ function update_script() {
     # --force-confold keeps the operator-edited /etc/unpoller/up.conf (0600).
     dpkg -i --force-confold "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
     $STD apt-get install -f -y
+    printf '%s\n' "${UNPOLLER_VERSION}" >"$HOME/.unpoller"
     rm -rf "${UNPOLLER_TMP}"
     chmod 600 /etc/unpoller/up.conf
     msg_ok "Updated Unpoller"

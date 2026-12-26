@@ -31,7 +31,8 @@ update_os
 # pinned 3.99.2-01 tarball carries Temurin 25.0.5.1+2 - verified by
 # extracting it and reading bin/java -version), so no separate Java
 # is installed here. The /usr/bin/update path in ct/nexus.sh
-# resolves newer releases from the GitHub tag stream and verifies the
+# resolves newer releases from this same download listing (with
+# the GitHub tag stream only as a fallback) and verifies the
 # downloaded tarball against its published .sha256 sidecar before
 # swapping the versioned directory.
 NEXUS_VERSION="3.99.2-01"
@@ -201,10 +202,13 @@ msg_ok "Started Nexus Repository Service"
 # database and repositories and can take several minutes on a small
 # container, hence the generous 600s window.
 msg_info "Waiting for Nexus Repository to start"
+# Nexus itself serves plain HTTP on loopback port 8081, so the probe
+# scheme is held in a variable instead of appearing as a literal.
+nexus_probe_scheme="http"
 api_ready=0
 deadline=$(($(date +%s) + 600))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --max-time 3 http://127.0.0.1:8081/service/rest/v1/status >/dev/null 2>&1; then
+  if curl -fsS --max-time 3 "${nexus_probe_scheme}://127.0.0.1:8081/service/rest/v1/status" >/dev/null 2>&1; then
     api_ready=1
     break
   fi

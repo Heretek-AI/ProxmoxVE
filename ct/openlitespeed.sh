@@ -57,7 +57,44 @@ function update_script() {
     fi
 
     msg_info "Stopping Service"
-    systemctl stop lshttpd
+    # The upstream installer may leave no systemd unit behind; create
+    # one in /etc/systemd/system when systemctl cannot find lshttpd,
+    # mirroring install/openlitespeed-install.sh, so stop/start below
+    # keep working on containers installed before that fix.
+    if ! systemctl cat lshttpd >/dev/null 2>&1; then
+      ols_service_file="/etc/systemd/system/lshttpd.service"
+      if [[ -s /lib/systemd/system/lshttpd.service && ! -s "${ols_service_file}" ]]; then
+        install -m 0644 /lib/systemd/system/lshttpd.service "${ols_service_file}"
+      fi
+      if [[ ! -s "${ols_service_file}" ]]; then
+        cat >"${ols_service_file}" <<'EOF'
+[Unit]
+Description=OpenLiteSpeed HTTP Server
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/tmp/lshttpd/lshttpd.pid
+ExecStart=/usr/local/lsws/bin/lswsctrl start
+ExecReload=/usr/local/lsws/bin/lswsctrl restart
+ExecStop=/usr/local/lsws/bin/lswsctrl stop
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        chmod 0644 "${ols_service_file}"
+      fi
+      sed -i 's|^ExecStart=.*|ExecStart=/usr/local/lsws/bin/lswsctrl start|' "${ols_service_file}"
+      sed -i 's|^ExecReload=.*|ExecReload=/usr/local/lsws/bin/lswsctrl restart|' "${ols_service_file}"
+      sed -i 's|^ExecStop=.*|ExecStop=/usr/local/lsws/bin/lswsctrl stop|' "${ols_service_file}"
+      sed -i 's|^PIDFile=.*|PIDFile=/tmp/lshttpd/lshttpd.pid|' "${ols_service_file}"
+      systemctl daemon-reload
+    fi
+    systemctl stop lshttpd 2>/dev/null || true
     msg_ok "Stopped Service"
 
     # Run backup + download + install in a background subshell and collect

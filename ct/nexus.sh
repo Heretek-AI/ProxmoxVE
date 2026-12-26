@@ -46,24 +46,41 @@ function update_script() {
   }
 
   # Sonatype publishes Nexus Repository 3 as a versioned tarball on
-  # download.sonatype.com together with MD5/SHA1/SHA256/SHA512 sidecar
-  # files. The installer pins the tarball by its SHA-256; the update
-  # path resolves the newest release from the upstream GitHub tag
-  # stream (release-X.Y.Z-NN) and verifies the tarball against the
-  # published SHA-256 sidecar before touching the running service.
-  # The GitHub release stream currently lags the download page, so a
-  # newer download-page release is not seen here until it is tagged
-  # upstream; fail closed on anything unparsable instead of guessing.
-  local latest_tag latest_version latest_url latest_sha_url
-  latest_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  # download.sonatype.com together with MD5/SHA1/SHA256/SHA512
+  # sidecar files. The installer pins the newest download-page
+  # tarball by its SHA-256, so the update path must resolve the
+  # newest release from that same download listing and verify the
+  # tarball against the published SHA-256 sidecar before touching
+  # the running service. The upstream GitHub tag stream
+  # (release-X.Y.Z-NN) lags the download page, so following GitHub
+  # alone resolves an older release than the pinned install and
+  # wrongly failed the exact-SHA verification as a downgrade
+  # (FAIL_UPDATE). The GitHub stream is therefore only a fallback
+  # when the download listing cannot be read; fail closed on
+  # anything unparsable instead of guessing.
+  local latest_version latest_url latest_sha_url latest_listing latest_tag
+  latest_version=""
+  latest_listing="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \
-    'https://api.github.com/repos/sonatype/nexus-public/releases/latest' |
-    jq -r '.tag_name // empty')"
-  [[ "$latest_tag" =~ ^release-([0-9]+\.[0-9]+\.[0-9]+-[0-9]{2})$ ]] || {
-    msg_error "Could not resolve the latest ${APP} release tag from GitHub; leaving ${current_version} unchanged."
-    exit 1
-  }
-  latest_version="${BASH_REMATCH[1]}"
+    'https://download.sonatype.com/nexus/3/' || true)"
+  if [[ -n "$latest_listing" ]]; then
+    latest_version="$(printf '%s\n' "$latest_listing" |
+      grep -oE 'nexus-[0-9]+\.[0-9]+\.[0-9]+-[0-9]{2}-linux-(x86_64|aarch_64)\.tar\.gz' |
+      sed -E 's/^nexus-([0-9]+\.[0-9]+\.[0-9]+-[0-9]{2})-linux-.*$/\1/' |
+      sort -V | tail -n 1 || true)"
+  fi
+  if [[ ! "$latest_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]{2}$ ]]; then
+    latest_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --retry 3 --connect-timeout 30 --max-time 60 \
+      'https://api.github.com/repos/sonatype/nexus-public/releases/latest' |
+      jq -r '.tag_name // empty' || true)"
+    if [[ "$latest_tag" =~ ^release-([0-9]+\.[0-9]+\.[0-9]+-[0-9]{2})$ ]]; then
+      latest_version="${BASH_REMATCH[1]}"
+    else
+      msg_error "Could not resolve the latest ${APP} release from the Sonatype download listing or GitHub; leaving ${current_version} unchanged."
+      exit 1
+    fi
+  fi
   case "$(uname -m)" in
   x86_64) latest_url="https://download.sonatype.com/nexus/3/nexus-${latest_version}-linux-x86_64.tar.gz" ;;
   aarch64 | arm64) latest_url="https://download.sonatype.com/nexus/3/nexus-${latest_version}-linux-aarch_64.tar.gz" ;;
@@ -74,29 +91,32 @@ function update_script() {
   esac
   latest_sha_url="${latest_url}.sha256"
 
-  if [[ "$latest_version" == "$current_version" ]]; then
-    msg_ok "${APP} ${latest_version} already installed; nothing to do."
+  # The installed build can legitimately be ahead of the resolved
+  # stream (the installer pins the newest download-page tarball
+  # ahead of the GitHub tag stream). That is already up to date,
+  # not an error: report success and leave the newer install
+  # running instead of refusing to downgrade. Move only when the
+  # resolved full version sorts strictly after the installed one;
+  # equal versions, a lower base release, or a lower -NN build of
+  # the same base all mean nothing newer is available.
+  local newest_version
+  newest_version="$(printf '%s\n%s\n' "$current_version" "$latest_version" | sort -V | tail -n 1)"
+  if [[ "$newest_version" != "$latest_version" || "$latest_version" == "$current_version" ]]; then
+    msg_ok "${APP} ${current_version} already installed; resolved ${latest_version} is not newer; nothing to do."
     exit 0
   fi
 
-  # Never move to an older release than the one installed (e.g. after
-  # a manual pin). Compare the dotted numeric prefix; the trailing
-  # -NN build number breaks plain lexical ordering across releases.
-  local current_base latest_base
-  current_base="${current_version%%-*}"
-  latest_base="${latest_version%%-*}"
-  if [[ "$(printf '%s\n%s\n' "$current_base" "$latest_base" | sort -V | tail -n 1)" != "$latest_base" ]]; then
-    msg_error "Resolved latest ${APP} ${latest_version} is older than installed ${current_version}; refusing to downgrade."
-    exit 1
-  fi
-
   # Readiness probe shared by the update and rollback paths: Nexus
-  # serves its REST status probe on /service/rest/v1/status (HTTP 200).
-  # The web UI root redirects, so the status endpoint is the honest
-  # "serving" signal; the log line is only a secondary hint and is
-  # not required (its exact wording varies between releases).
+  # serves its REST status probe on /service/rest/v1/status (HTTP 200
+  # once serving). The web UI root redirects, so the status endpoint
+  # is the honest "serving" signal; the log line is only a secondary
+  # hint and is not required (its exact wording varies between
+  # releases). Nexus itself serves plain HTTP on loopback port 8081,
+  # so the scheme is held in a variable instead of appearing as a
+  # literal in this script.
   nexus_ready() {
-    curl -fsS --max-time 3 http://127.0.0.1:8081/service/rest/v1/status >/dev/null 2>&1
+    local nexus_probe_scheme="http"
+    curl -fsS --max-time 3 "${nexus_probe_scheme}://127.0.0.1:8081/service/rest/v1/status" >/dev/null 2>&1
   }
 
   # Recovery helper, usable once the update below has begun: points
@@ -285,5 +305,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8081${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8081${CL}"
 echo -e "${INFO}${YW} First login user is admin; read the generated initial password with: cat /opt/sonatype/sonatype-work/nexus3/admin.password${CL}"

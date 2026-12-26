@@ -866,6 +866,154 @@ def _run_matches_app(run: Any, app: str, *, exclude_run_id: str | None = None) -
     return False
 
 
+def _finalize_agent_fix_batch(
+    *,
+    results: list[dict[str, Any]],
+    commit_sha: str,
+    lane: str,
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """Push one integration PR for all gated PASS agent_fix candidates in a batch."""
+    passed: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for rep in results:
+        if not isinstance(rep, dict) or rep.get("status") != "PASS":
+            continue
+        attempts = rep.get("attempts") or []
+        last = attempts[-1] if isinstance(attempts, list) and attempts else {}
+        if not isinstance(last, dict):
+            continue
+        if str(last.get("classification") or "") != "PASS":
+            continue
+        if not last.get("candidate_sha") or not last.get("clone_dir"):
+            continue
+        passed.append((rep, last))
+    if not passed:
+        return {"pr": None, "pr_blocker": None, "candidate_sha": None, "apps": []}
+
+    stamp = "agent-fix-batch-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(3).hex()
+    work_root = RUNS_DIR / stamp
+    integration = work_root / "clone"
+    work_root.mkdir(parents=True, exist_ok=True)
+    first_clone = Path(str(passed[0][1]["clone_dir"]))
+    rc, out = _run_cmd(["git", "clone", "-q", str(first_clone), str(integration)], timeout=600)
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch clone failed: {out.strip()[-400:]}", "candidate_sha": None, "apps": []}
+    rc, out = _run_cmd(["git", "checkout", "-q", commit_sha], cwd=str(integration), timeout=120)
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch checkout {commit_sha[:12]} failed: {out.strip()[-400:]}", "candidate_sha": None, "apps": []}
+
+    manifest_path = integration / "heretek" / "manifest.json"
+    try:
+        current = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else json.loads(json.dumps(manifest))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"pr": None, "pr_blocker": f"batch manifest read failed: {exc}", "candidate_sha": None, "apps": []}
+    apps_map = current.setdefault("apps", {})
+    modified: set[str] = set()
+    applied_apps: list[str] = []
+    applied_shas: dict[str, str] = {}
+    for rep, last in passed:
+        app = str(rep.get("app") or "")
+        if not app:
+            continue
+        clone = Path(str(last["clone_dir"]))
+        cand = str(last["candidate_sha"])
+        rc, diff_out = _run_cmd(["git", "diff", "--name-only", commit_sha, cand], cwd=str(clone), timeout=120)
+        if rc != 0:
+            return {"pr": None, "pr_blocker": f"batch diff {app} failed: {diff_out.strip()[-300:]}", "candidate_sha": None, "apps": []}
+        for rel in diff_out.splitlines():
+            rel = rel.strip()
+            if not rel or rel == "heretek/manifest.json":
+                continue
+            src = clone / rel
+            dest = integration / rel
+            if not src.is_file():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+            modified.add(rel)
+        entry = apps_map.get(app)
+        if not isinstance(entry, dict):
+            entry = {
+                "classification": "heretek-exclusive",
+                "scope": "heretek-exclusive",
+                "kind": "app",
+                "ct_script": f"ct/{app}.sh",
+                "install_script": f"install/{app}-install.sh",
+                "frontend_json": f"frontend/public/json/{app}.json",
+                "source_issue": None,
+            }
+            apps_map[app] = entry
+        entry["status"] = "PASS"
+        entry["needs_detap"] = False
+        entry["uses_homebrew_tap"] = False
+        entry["lane"] = lane
+        entry["tested_at"] = datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+        entry["commit_sha"] = cand
+        applied_apps.append(app)
+        applied_shas[app] = cand
+    if not applied_apps:
+        return {"pr": None, "pr_blocker": "batch had no applicable passing apps", "candidate_sha": None, "apps": []}
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    modified.add("heretek/manifest.json")
+    rc, out = _run_cmd(["git", "add", "--", *sorted(modified)], cwd=str(integration), timeout=120)
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch git add failed: {out.strip()[-300:]}", "candidate_sha": None, "apps": applied_apps}
+    message = f"fix(factory): agent_fix batch ({len(applied_apps)} apps)"
+    rc, out = _run_cmd(
+        ["git", "commit", "--signoff", "-q", "-m", message],
+        cwd=str(integration), env=_bot_git_env(), timeout=120,
+    )
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch git commit failed: {out.strip()[-300:]}", "candidate_sha": None, "apps": applied_apps}
+    _rc, sha_out = _run_cmd(["git", "rev-parse", "HEAD"], cwd=str(integration), timeout=60)
+    final_sha = sha_out.strip().splitlines()[-1] if sha_out.strip() else ""
+    token = _load_fresh_github_token()
+    if not shutil.which("gh") or not token:
+        return {
+            "pr": None,
+            "pr_blocker": "gh/push credentials unavailable on factory-core; batch commit " + (final_sha or "unknown"),
+            "candidate_sha": final_sha or None,
+            "apps": applied_apps,
+        }
+    branch = f"factory/{stamp}"
+    b64_auth = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+    push_env = os.environ.copy()
+    push_env["GIT_CONFIG_COUNT"] = "1"
+    push_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraHeader"
+    push_env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {b64_auth}"
+    rc, out = _run_cmd(
+        ["git", "push", "-q", REPO_URL, f"HEAD:refs/heads/{branch}"],
+        cwd=str(integration), env=push_env, timeout=600,
+    )
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch git push failed rc={rc}: {out.strip()[-400:]}", "candidate_sha": final_sha or None, "apps": applied_apps}
+    gh_env = os.environ.copy()
+    gh_env["GH_TOKEN"] = token
+    body_lines = [f"- `{a}` @ `{applied_shas[a]}`" for a in applied_apps]
+    pr_body = (
+        "Automated `agent_fix` batch: each candidate passed pre-gate and exact-SHA Proxmox gate, "
+        "combined into one integration PR with manifest updates.\n\n"
+        + "\n".join(body_lines)
+        + "\n"
+    )
+    rc, out = _run_cmd(
+        [
+            "gh", "pr", "create", "--repo", GITHUB_REPO, "--head", branch, "--base", "main",
+            "--title", message, "--body", pr_body,
+        ],
+        cwd=str(integration), env=gh_env, timeout=300,
+    )
+    if rc != 0:
+        return {"pr": None, "pr_blocker": f"batch gh pr create failed rc={rc}: {out.strip()[-400:]}", "candidate_sha": final_sha or None, "apps": applied_apps}
+    pr_url = out.strip().splitlines()[-1] if out.strip() else branch
+    _run_cmd(
+        ["gh", "pr", "merge", "--repo", GITHUB_REPO, "--auto", "--squash", pr_url],
+        cwd=str(integration), env=gh_env, timeout=120,
+    )
+    return {"pr": pr_url, "pr_blocker": None, "candidate_sha": final_sha or None, "apps": applied_apps}
+
+
 def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
     """Build the matrix_run, run-ct-app, detap_rebuild, agent_fix, build_from_issue, and issue_intake_poll workflows."""
     if hatchet is None or DesiredWorkerLabel is None:
@@ -1149,6 +1297,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         manifest: dict[str, Any],
         slot_pool: asyncio.Queue[int],
         issue_number: int | None = None,
+        finalize: bool = True,
     ) -> dict[str, Any]:
         fail = "FAIL_DETAP" if kind == "detap_rebuild" else "FAIL_OTHER"
         uniq = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(3).hex()
@@ -1252,6 +1401,12 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         if attempt["classification"] != "PASS":
             attempt["error"] = gate.get("error") or f"gate classification {attempt['classification']}"
             slot_pool.put_nowait(slot)
+            return attempt
+        if not finalize:
+            slot_pool.put_nowait(slot)
+            attempt["classification"] = "PASS"
+            attempt["error"] = None
+            attempt["deferred_finalize"] = True
             return attempt
         finalized = await asyncio.to_thread(
             _finalize_passing_candidate,
@@ -1413,7 +1568,9 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
                 pool.put_nowait(slot_no)
             return pool
 
-        async def _fix_one(app: str, *, classification_override: str) -> dict[str, Any]:
+        async def _fix_one(
+            app: str, *, classification_override: str, defer_finalize: bool = False
+        ) -> dict[str, Any]:
             entry = entries.get(app, {})
             classification = classification_override or str(entry.get("status") or "FAIL_OTHER")
             report = initial_report(app, "agent_fix", input.commit_sha)
@@ -1452,7 +1609,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
                 return await _attempt_fix(
                     app=app, kind="agent_fix", base_sha=input.commit_sha,
                     lane=input.lane, goal=goal, attempt_no=attempt_no, manifest=manifest,
-                    slot_pool=shared_slot_pool,
+                    slot_pool=shared_slot_pool, finalize=not defer_finalize,
                 )
 
             await run_with_retries_async(
@@ -1470,17 +1627,47 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
 
             async def _one_batch(app: str) -> dict[str, Any]:
                 async with semaphore:
-                    return await _fix_one(app, classification_override="")
+                    return await _fix_one(app, classification_override="", defer_finalize=True)
 
             results = await asyncio.gather(*(_one_batch(app) for app in requested_apps))
             passed = sum(1 for r in results if r.get("status") == "PASS")
+            batch_pr = None
+            batch_blocker = None
+            batch_sha = None
+            if passed:
+                batch = await asyncio.to_thread(
+                    _finalize_agent_fix_batch,
+                    results=results,
+                    commit_sha=input.commit_sha,
+                    lane=input.lane,
+                    manifest=manifest,
+                )
+                batch_pr = batch.get("pr")
+                batch_blocker = batch.get("pr_blocker")
+                batch_sha = batch.get("candidate_sha")
+                for rep in results:
+                    if rep.get("status") == "PASS":
+                        rep["pr"] = batch_pr
+                        rep["pr_blocker"] = batch_blocker
+                        rp = rep.get("report_path")
+                        if rp:
+                            try:
+                                Path(str(rp)).write_text(
+                                    json.dumps(rep, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8",
+                                )
+                            except OSError:
+                                LOG.warning("failed to update batch report %s", rp)
             LOG.info(
-                "agent_fix batch commit=%s total=%s passed=%s failed=%s",
-                input.commit_sha, len(results), passed, len(results) - passed,
+                "agent_fix batch commit=%s total=%s passed=%s failed=%s pr=%s",
+                input.commit_sha, len(results), passed, len(results) - passed, batch_pr,
             )
             return AgentFixResult(
                 app="",
                 commit_sha=input.commit_sha,
+                candidate_sha=batch_sha,
+                pr=batch_pr,
+                pr_blocker=batch_blocker,
                 status="PASS" if passed == len(results) and results else "FAIL",
                 classification="BATCH",
                 total=len(results),

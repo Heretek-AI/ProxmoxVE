@@ -10,7 +10,7 @@ Group=factory
 WorkingDirectory=/srv/factory/app
 Environment=HOME=/home/factory
 Environment=PYTHONUNBUFFERED=1
-Environment=FACTORY_AGENT_SLOTS=3
+Environment=FACTORY_AGENT_SLOTS=5
 Environment=FACTORY_WORKTREE_ROOT=/srv/factory/worktrees
 Environment=FACTORY_REPO_CACHE=/srv/factory/worktrees/repo-cache
 Environment=FACTORY_BUNDLES_DIR=/srv/factory/bundles

@@ -31,9 +31,9 @@ if str(HARNESS_DIR) not in sys.path:
 
 import classify_failure  # noqa: E402
 
-# Flipped to False in Phase 6 once all tap-dependent apps are detapped and
+# Phase 6: all tap-dependent apps are detapped and
 # heretek/lib/tap-pkg.func is removed.
-ALLOW_DETAP_APPS: bool = True
+ALLOW_DETAP_APPS: bool = False
 
 CLASSIFICATIONS = {"heretek-override", "heretek-exclusive"}
 SCOPES = {"heretek-exclusive", "upstream-ignored"}

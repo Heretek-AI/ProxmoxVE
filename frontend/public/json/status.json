@@ -80,12 +80,12 @@
     "tested_at": "2026-12-25T21:14:34Z"
   },
   "airconnect": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "8bc010b397e93b5035dc521f4c09729f296a6e9a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:20:32Z"
   },
   "airdcpp": {
     "classification": "PASS",
@@ -152,12 +152,12 @@
     "tested_at": "2026-12-25T07:14:58Z"
   },
   "artlite": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_HARDWARE",
+    "commit_sha": "78df7c0d54b2419f42e55dd5f2fbb33d7d41e2e5",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_HARDWARE",
+    "tested_at": "2026-12-26T04:12:22Z"
   },
   "artwork-uploader-for-plex": {
     "classification": "PASS",
@@ -248,20 +248,20 @@
     "tested_at": "2026-12-25T07:26:26Z"
   },
   "bookshelf": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "9ffd9e4a3146a7627642233020ff0ae08b409410",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:26:10Z"
   },
   "brave-sync-server": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_BUILD",
+    "commit_sha": "883f6c90a5b502dcd12c1b6107fc9d3c910c34f8",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_BUILD",
+    "tested_at": "2026-12-26T04:49:21Z"
   },
   "browserless": {
     "classification": "PASS",
@@ -304,12 +304,12 @@
     "tested_at": "2026-12-25T07:28:21Z"
   },
   "chandra-ocr": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "898eeaa5fe04d9e3a967030f490eacd423b6325b",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:33:39Z"
   },
   "chibisafe": {
     "classification": "FAIL_UPDATE",
@@ -424,12 +424,12 @@
     "tested_at": "2026-12-26T00:33:54Z"
   },
   "crawlab": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "d192ed5685b5fc1afca56713791959f046eb1512",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:46:23Z"
   },
   "cron-job": {
     "classification": "PASS",
@@ -448,12 +448,12 @@
     "tested_at": "2026-12-25T07:38:15Z"
   },
   "crucible": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "bc5d5c6e80917bd4a700983926ab143af521b873",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:38:28Z"
   },
   "ctrlpanel": {
     "classification": "FAIL_OTHER",
@@ -568,12 +568,12 @@
     "tested_at": "2026-12-25T07:45:52Z"
   },
   "distributed-llama": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_BUILD",
+    "commit_sha": "7d27fae053a384825e6ed6e7c159a76856e84a79",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_BUILD",
+    "tested_at": "2026-12-26T05:49:08Z"
   },
   "dmarc-report-viewer": {
     "classification": "PASS",
@@ -656,12 +656,12 @@
     "tested_at": "2026-12-25T07:53:55Z"
   },
   "enshrouded": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "ca0f1643c881b8c976dcbe4dc9eca256ddf6bddc",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T04:51:19Z"
   },
   "ente-io": {
     "classification": "FAIL_TIMEOUT",
@@ -696,12 +696,12 @@
     "tested_at": "2026-12-25T07:55:38Z"
   },
   "ever-gauzy": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "1f1dc2644f040bea4ff1fe4665eeece7797bc07f",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T04:52:26Z"
   },
   "every-gauzy": {
     "classification": "PASS",
@@ -760,12 +760,12 @@
     "tested_at": "2026-12-25T07:58:03Z"
   },
   "fider": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "fb199789c39675f58234673f2974262f5b7fda7f",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:55:20Z"
   },
   "filegator": {
     "classification": "PASS",
@@ -808,12 +808,12 @@
     "tested_at": "2026-12-25T08:02:22Z"
   },
   "fog-project": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "32bb9523cfabd7ecf6affb24dea9db69e6868e8a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T04:56:06Z"
   },
   "fossbilling": {
     "classification": "PASS",
@@ -920,12 +920,12 @@
     "tested_at": "2026-12-25T08:15:00Z"
   },
   "gerbera": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "7951299aec90776222b5fe7896d59fedeebc194a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:04:46Z"
   },
   "get-iplayer": {
     "classification": "PASS",
@@ -1016,12 +1016,12 @@
     "tested_at": "2026-12-25T08:38:53Z"
   },
   "gufo": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_STDIN",
+    "commit_sha": "e68e34e149cea413aeb1424df910ef64043de62d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_STDIN",
+    "tested_at": "2026-12-26T05:02:32Z"
   },
   "hanko": {
     "classification": "PASS",
@@ -1072,12 +1072,12 @@
     "tested_at": "2026-12-25T08:34:17Z"
   },
   "hickory-dns": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "dcc30b55241797a3e65411b4a57f24d0034ef748",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T05:04:21Z"
   },
   "hievents": {
     "classification": "FAIL_OTHER",
@@ -1152,12 +1152,12 @@
     "tested_at": "2026-12-25T08:42:36Z"
   },
   "icecast": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "220ffe5d54d3d5b41275b15d33360167a9a4257d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:07:56Z"
   },
   "icinga2": {
     "classification": "PASS",
@@ -1240,12 +1240,12 @@
     "tested_at": "2026-12-25T08:56:45Z"
   },
   "isc-kea-dhcp-stork": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "f98f9b43ea95b285caa5a4d3e505d447b054b1f4",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:08:57Z"
   },
   "itop": {
     "classification": "PASS",
@@ -1320,12 +1320,12 @@
     "tested_at": "2026-12-25T08:56:46Z"
   },
   "keila": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "404354ab9c7bf5d3802f30ec4e266a83794a2e9a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:09:54Z"
   },
   "kener": {
     "classification": "FAIL_OTHER",
@@ -1424,12 +1424,12 @@
     "tested_at": "2026-12-25T09:04:51Z"
   },
   "lemmy": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_404",
+    "commit_sha": "aaebfecc95537f1c542fb5248b5074d041a6ca3c",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_404",
+    "tested_at": "2026-12-26T05:16:41Z"
   },
   "libosmos": {
     "classification": "FAIL_OTHER",
@@ -1456,12 +1456,12 @@
     "tested_at": "2026-12-25T09:09:27Z"
   },
   "lightrag": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "86112efafc256752c45e4a17f4e471da064af2fb",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T05:14:50Z"
   },
   "linux-malware-detect": {
     "classification": "PASS",
@@ -1600,12 +1600,12 @@
     "tested_at": "2026-12-25T09:21:46Z"
   },
   "mcaptcha": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_BUILD",
+    "commit_sha": "6d7b2e784fe04fb950b95170e375eb393332d8c7",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_BUILD",
+    "tested_at": "2026-12-26T05:24:24Z"
   },
   "mcphub": {
     "classification": "FAIL_OTHER",
@@ -1632,12 +1632,12 @@
     "tested_at": "2026-12-25T09:23:00Z"
   },
   "memtly": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "ca05fd36794e28be9b0b0529d46b54f92f5051da",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T03:48:37Z"
   },
   "mend-renovate": {
     "classification": "PASS",
@@ -1784,12 +1784,12 @@
     "tested_at": "2026-12-25T09:33:32Z"
   },
   "mythtv": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_404",
+    "commit_sha": "25f7fe1b2b32fb9027acb10ee3af7e059bf48eec",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_404",
+    "tested_at": "2026-12-26T05:19:55Z"
   },
   "nats": {
     "classification": "PASS",
@@ -1880,12 +1880,12 @@
     "tested_at": "2026-12-25T09:38:30Z"
   },
   "notifuse": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_TIMEOUT",
+    "commit_sha": "0b3b59ae12b05d813fab46b7265eaefcee4346f3",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_TIMEOUT",
+    "tested_at": "2026-12-26T06:10:58Z"
   },
   "nutify": {
     "classification": "PASS",
@@ -2000,12 +2000,12 @@
     "tested_at": "2026-12-25T09:49:40Z"
   },
   "openclaw": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "6900d0dbb000207cd46be55b43d2c67b24922765",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:28:15Z"
   },
   "opencti": {
     "classification": "FAIL_OTHER",
@@ -2144,12 +2144,12 @@
     "tested_at": "2026-12-25T10:02:41Z"
   },
   "opsi": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "abf27d5a0a53977843e4c87c1fd0aaf065a8294d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:48:46Z"
   },
   "orbitpage": {
     "classification": "PASS",
@@ -2184,20 +2184,20 @@
     "tested_at": "2026-12-25T10:02:51Z"
   },
   "overleaf": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_UPDATE",
+    "commit_sha": "12438a16af8255af14bc1ed212a134b4fd3ea37e",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_UPDATE",
+    "tested_at": "2026-12-26T05:53:40Z"
   },
   "owntone": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_404",
+    "commit_sha": "9c8ef04920eb87cb7345cd83098ff659f5271f99",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_404",
+    "tested_at": "2026-12-26T05:41:28Z"
   },
   "oxidized": {
     "classification": "FAIL_PROBE",
@@ -2240,12 +2240,12 @@
     "tested_at": "2026-12-25T10:08:20Z"
   },
   "perplexica": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "ece727e8a1ed3af34553045c0e9c6b3f1fb37c93",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:48:18Z"
   },
   "pgadmin": {
     "classification": "PASS",
@@ -2256,12 +2256,12 @@
     "tested_at": "2026-12-25T10:08:44Z"
   },
   "pgbackweb": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "a1250ac1f314ba916a8b54ab2826ff41feee7cd9",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T05:54:23Z"
   },
   "phanpy": {
     "classification": "FAIL_OTHER",
@@ -2328,12 +2328,12 @@
     "tested_at": "2026-12-25T10:18:46Z"
   },
   "prefetcharr": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_404",
+    "commit_sha": "744f17d027183a9592dc8c384ae28e25a5378c62",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_404",
+    "tested_at": "2026-12-26T05:59:09Z"
   },
   "prestashop": {
     "classification": "PASS",
@@ -2432,12 +2432,12 @@
     "tested_at": "2026-12-25T10:37:57Z"
   },
   "pydio-cells-home": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_404",
+    "commit_sha": "faa284376157068e47618ab2d79d061fb1d115a9",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_404",
+    "tested_at": "2026-12-26T05:54:53Z"
   },
   "questdb": {
     "classification": "PASS",
@@ -2504,12 +2504,12 @@
     "tested_at": "2026-12-25T10:34:18Z"
   },
   "readur": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "ff82f84f665c5bd83ed52a78fc618d7945f64e53",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T06:04:03Z"
   },
   "request-tracker": {
     "classification": "FAIL_OTHER",
@@ -2536,12 +2536,12 @@
     "tested_at": "2026-12-25T10:39:03Z"
   },
   "robosats": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "b5ac0b1f0ee249f1236f2c55b01aad61ff7f4017",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T06:01:19Z"
   },
   "rocketchat": {
     "classification": "PASS",
@@ -2584,12 +2584,12 @@
     "tested_at": "2026-12-25T10:48:20Z"
   },
   "rybbit": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_BUILD",
+    "commit_sha": "0f86b7a0e91b77f1f0289508cfe40ca42b4a4079",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_BUILD",
+    "tested_at": "2026-12-26T06:07:00Z"
   },
   "safeline": {
     "classification": "PASS",
@@ -2608,12 +2608,12 @@
     "tested_at": "2026-12-25T21:04:24Z"
   },
   "saleor": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "90c2c0b323a4f8e3582921422ed0be2036f1276f",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T06:08:10Z"
   },
   "saltcorn": {
     "classification": "FAIL_BUILD",
@@ -2840,12 +2840,12 @@
     "tested_at": "2026-12-25T11:04:40Z"
   },
   "steve": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_PROBE",
+    "commit_sha": "d06fb2d1a13ac568a6ee300a0b9d1f303989af17",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_PROBE",
+    "tested_at": "2026-12-26T06:12:17Z"
   },
   "stork": {
     "classification": "PASS",
@@ -2864,12 +2864,12 @@
     "tested_at": "2026-12-25T11:03:40Z"
   },
   "strix-inference": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "76dedc7912d9cd4838a037a0e790b792dfce3867",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T06:09:26Z"
   },
   "suna": {
     "classification": "FAIL_OTHER",
@@ -2880,12 +2880,12 @@
     "tested_at": "2026-12-25T11:03:27Z"
   },
   "supabase": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_TIMEOUT",
+    "commit_sha": "5ff75b976397bccd7a517403bbb685eecd8da2fe",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_TIMEOUT",
+    "tested_at": "2026-12-26T06:38:22Z"
   },
   "supoclip": {
     "classification": "FAIL_OTHER",
@@ -3368,12 +3368,12 @@
     "tested_at": "2026-12-25T11:38:04Z"
   },
   "yac-reader": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "FAIL_OTHER",
+    "commit_sha": "7e136cec818f597975a11587efe62971525cde62",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T06:14:42Z"
   },
   "yacy": {
     "classification": "PASS",

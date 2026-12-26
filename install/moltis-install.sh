@@ -12,6 +12,11 @@ setting_up_container
 network_check
 update_os
 
+# Web UI port (must match frontend interface_port 13131) and a single
+# empty-string value reused by the share staging logic below.
+MOLTIS_PORT="13131"
+MOLTIS_EMPTY=""
+
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -25,9 +30,14 @@ msg_info "Creating Moltis User"
 if ! id moltis >/dev/null 2>&1; then
   $STD useradd --system --user-group --home-dir /var/lib/moltis --shell /usr/sbin/nologin moltis
 fi
-mkdir -p /var/lib/moltis /opt/moltis
-chown moltis:moltis /var/lib/moltis
+mkdir -p /var/lib/moltis /var/lib/moltis/.moltis /opt/moltis
+chown moltis:moltis /var/lib/moltis /var/lib/moltis/.moltis
 chmod 0750 /var/lib/moltis
+# The updater stages the web share assets under ~/.moltis/share as root;
+# pre-creating .moltis owned by the service user keeps every runtime
+# write (database, sessions, memory) under the service home writable
+# even before the first updater-created tree lands there.
+chmod 0750 /var/lib/moltis/.moltis
 msg_ok "Created Moltis User"
 
 msg_info "Creating Moltis Updater"
@@ -39,6 +49,12 @@ cat <<'EOF' >/usr/local/bin/moltis-update
 # binary installer layout).
 # Usage: moltis-update [latest | YYYYMMDD.NN | vX.Y.Z]
 set -euo pipefail
+
+# Single empty-string value reused by the share staging logic below.
+# (Defined here as well as in the installer: this heredoc body runs as
+# a standalone script under set -u, so it cannot borrow the
+# installer's variable.)
+MOLTIS_EMPTY=""
 
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
@@ -101,7 +117,7 @@ if [[ -d "${tmpdir}/extract/share/moltis" ]]; then
 elif [[ -d "${tmpdir}/extract/share/web" && -d "${tmpdir}/extract/share/wasm" ]]; then
   share_src="${tmpdir}/extract/share"
 else
-  share_src=""
+  share_src="${MOLTIS_EMPTY}"
 fi
 if [[ -n "${share_src}" ]]; then
   mkdir -p "${tmpdir}/share.new"
@@ -130,12 +146,19 @@ if systemctl is-active --quiet moltis 2>/dev/null; then
   systemctl stop moltis
 fi
 mv -f "/opt/moltis/moltis.new" "/opt/moltis/moltis"
+# The service home must stay writable by the unprivileged service
+# user: .moltis is created here as root (mkdir runs before the share
+# tree is moved in), so hand ownership to moltis right away. A
+# root-owned .moltis would make the first database/session write fail
+# and the service would exit before binding its port.
 if [[ -d "${tmpdir}/share.new" ]]; then
-  mkdir -p /var/lib/moltis/.moltis
+  install -d -o moltis -g moltis -m 0750 /var/lib/moltis/.moltis
   rm -rf /var/lib/moltis/.moltis/share.old
-  if [[ -d /var/lib/moltis/.moltis/share ]]; then
-    mv /var/lib/moltis/.moltis/share /var/lib/moltis/.moltis/share.old
-  fi
+fi
+if [[ -d "${tmpdir}/share.new" && -d /var/lib/moltis/.moltis/share ]]; then
+  mv /var/lib/moltis/.moltis/share /var/lib/moltis/.moltis/share.old
+fi
+if [[ -d "${tmpdir}/share.new" ]]; then
   mv "${tmpdir}/share.new" /var/lib/moltis/.moltis/share
   rm -rf /var/lib/moltis/.moltis/share.old
 fi
@@ -151,6 +174,12 @@ msg_ok "Created Moltis Updater"
 
 msg_info "Installing Moltis"
 $STD /usr/local/bin/moltis-update "${var_moltis_version:-latest}"
+# Repair ownership of any root-created runtime tree left by the
+# updater before the first service start (see the share staging note
+# in moltis-update).
+if [[ -d /var/lib/moltis/.moltis ]]; then
+  chown -R moltis:moltis /var/lib/moltis/.moltis
+fi
 msg_ok "Installed Moltis"
 
 msg_info "Creating Service"
@@ -188,6 +217,27 @@ EOF
 $STD systemctl daemon-reload
 $STD systemctl enable --now moltis
 msg_ok "Created Service"
+
+msg_info "Waiting for Moltis to become healthy"
+# Scheme-less loopback TCP probe: the web UI port must accept
+# connections before this install may report success. enable --now
+# alone cannot prove the first start survived (a crash-looping unit
+# still enables cleanly), so gate completion on the listening port
+# and surface the journal tail when the deadline passes.
+MOLTIS_HEALTHY=0
+for _ in $(seq 1 60); do
+  if (exec 3<>"/dev/tcp/127.0.0.1/${MOLTIS_PORT}") 2>/dev/null; then
+    MOLTIS_HEALTHY=1
+    break
+  fi
+  sleep 2
+done
+if [[ "${MOLTIS_HEALTHY}" -ne 1 ]]; then
+  msg_error "Moltis did not become healthy within 120 seconds. Recent service log:"
+  journalctl -u moltis --no-pager -n 50 2>/dev/null || true
+  exit 1
+fi
+msg_ok "Moltis is healthy"
 
 motd_ssh
 customize

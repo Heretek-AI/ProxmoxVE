@@ -1,0 +1,53 @@
+{
+  "name": "AutoSubs",
+  "slug": "autosubs",
+  "categories": [
+    13,
+    20
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18047,
+  "documentation": "https://github.com/tmoroney/auto-subs",
+  "website": "https://tom-moroney.com/auto-subs/",
+  "logo": null,
+  "config_path": "/etc/autosubs/web.json",
+  "description": "AutoSubs (tmoroney/auto-subs) is a local-first AI subtitle application that turns audio or video into accurate, timestamped subtitles on your own machine, with speaker labels, 1,000+ languages and transcription/translation models from fast and lightweight to maximum accuracy, and connects directly to DaVinci Resolve, Adobe Premiere Pro and After Effects. Upstream is a desktop (Tauri) app shipping AutoSubs-linux-x86_64.deb per GitHub release, so this LXC installs the pinned official v3.11.0 .deb payload under /opt/autosubs (layout discovered at deploy time from the extracted tree, SHA-256 verified when the release publishes a digest) and runs a small stdlib-only Python web service on port 18047 serving a status page (/), /healthz and /status.json that reports the installed payload version and presence. The desktop binary stays available inside the container for operators who attach a display (X/VNC); the web service is the always-on headless surface.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/autosubs.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Desktop app in a headless container: AutoSubs upstream is a Tauri desktop application with no server mode, so this LXC installs the official v3.11.0 AutoSubs-linux-x86_64.deb payload under /opt/autosubs and serves a status page on port 18047. For the actual subtitle workflow run the desktop binary inside the container with a display attached (X/VNC), or use AutoSubs on a desktop and connect it to DaVinci Resolve, Premiere Pro or After Effects there. Everything upstream runs offline on-device; no cloud account or subscription is required.",
+      "type": "info"
+    },
+    {
+      "text": "First run: open the status page, then run the AutoSubs desktop binary from /opt/autosubs (discovered payload root and binary name are recorded in /var/lib/autosubs/app-root and /var/lib/autosubs/binary, and shown on the status page and /status.json) with a display attached, pick a model, and load audio or video to generate subtitles. Model downloads and transcription happen on-device inside the container; a GPU is not required to start the web service.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: autosubs-deploy downloads the newest AutoSubs-linux-x86_64.deb, verifies its SHA-256 when the release publishes a digest, extracts and stages the payload before touching the running installation, and restores the previous payload and state (restarting the service on the old version) if anything after the swap fails. The web service on port 18047 is restarted to pick up the new state; /etc/autosubs/web.json is preserved across updates. Pin a version with var_autosubs_version before creating the container.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration (/etc/autosubs/web.json: port, bind, webroot, state_dir, app_root) and deploy state (/var/lib/autosubs/) live inside the container. The status service binds 0.0.0.0:18047 in plain HTTP by default; keep this container on a trusted LAN or behind a TLS reverse proxy and do not expose the port raw to the internet. The service runs as the unprivileged autosubs user.",
+      "type": "warning"
+    }
+  ]
+}

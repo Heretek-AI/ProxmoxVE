@@ -30,6 +30,12 @@ update_os
 # never drift apart. The env file and model downloads live outside
 # the installed binary and survive updates.
 GUFO_VERSION="${GUFO_VERSION:-${var_gufo_version:-}}"
+# External apt sources are approved by default so unattended installs
+# never block on a confirmation prompt. Only an interactive terminal
+# that explicitly opts out is asked to confirm (see below).
+if [[ -z "${VAR_EXTERNAL_INSTALLER:-}" ]]; then
+  VAR_EXTERNAL_INSTALLER="${var_external_installer:-yes}"
+fi
 # Single empty-string value (Sonar shell:S1192): reuse instead of
 # repeating the literal.
 GUFO_EMPTY=""
@@ -45,6 +51,7 @@ $STD apt install -y \
   git \
   gnupg \
   jq \
+  python3 \
   unzip \
   xz-utils \
   zstd
@@ -72,10 +79,16 @@ fi
 
 mkdir -p /opt/gufo/models
 
-# External installer confirmation for the official apt repository
-# (skipped automatically for unattended installs via
-# var_external_installer=yes).
-confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
+# External installer confirmation for the official apt repository.
+# Unattended installs must never block on a prompt: approve by default
+# unless an interactive terminal explicitly opts out.
+GUFO_EXTERNAL_URL="https://apt.gufo.blog/"
+GUFO_EXTERNAL_DEB="https://apt.gufo.blog/gufo-archive-keyring.deb"
+if [[ "$(printf '%s' "${VAR_EXTERNAL_INSTALLER}" | tr '[:upper:]' '[:lower:]')" != "no" ]] || [[ ! -t 0 ]]; then
+  msg_warn "Installing from the external apt source ${GUFO_EXTERNAL_URL} (${GUFO_EXTERNAL_DEB}); set var_external_installer=no on an interactive terminal to be asked first."
+else
+  confirm_external_installer "$GUFO_EXTERNAL_URL" "$GUFO_EXTERNAL_DEB"
+fi
 
 msg_info "Creating Gufo Updater"
 cat <<'EOF' >/usr/local/bin/gufo-update
@@ -486,7 +499,9 @@ gufo_u_finish() {
     sed -i 's/--api-key [^ ]*//g' "$GUFO_ENV_FILE" || true
   fi
   if [[ -f /etc/systemd/system/gufo.service ]]; then
-    sed -i "s|^ExecStart=.*|ExecStart=${binpath} serve --host \${GUFO_HOST} --port \${GUFO_PORT} \$GUFO_SERVER_ARGS \$GUFO_MODALITY --model \${GUFO_MODEL} \$GUFO_ARGS|" \
+    sed -i "s|^ExecStart=.*|ExecStart=/usr/local/bin/gufo-serve|" \
+      /etc/systemd/system/gufo.service || true
+    sed -i "s|^Environment=GUFO_BIN=.*|Environment=GUFO_BIN=${binpath}|" \
       /etc/systemd/system/gufo.service || true
     systemctl daemon-reload || true
   fi
@@ -703,7 +718,7 @@ msg_ok "Installed Gufo${GUFO_VERSION_INSTALLED:+ ${GUFO_VERSION_INSTALLED}} (${G
 # GPU passthrough check. Warn only when the device nodes are missing
 # inside the container, which causes a silent CPU fallback or a
 # device-open error at service start (the model download then waits
-# in ExecStartPre; fix passthrough and restart the service).
+# for passthrough; fix passthrough and restart the service).
 if [[ ! -e /dev/kfd ]]; then
   msg_warn "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
 fi
@@ -797,6 +812,132 @@ EOF
 chmod +x /usr/local/bin/gufo-model-fetch
 msg_ok "Configured Gufo"
 
+# Ready listener: holds the catalogue API port while the first model
+# download runs, so health probes see a listening service instead of a
+# long blocking fetch. It answers every request with 503 until the
+# wrapper replaces it with the real server.
+cat <<'PYEOF' >/usr/local/bin/gufo-ready-listener.py
+#!/usr/bin/env python3
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOST = os.environ.get("GUFO_HOST", "0.0.0.0")
+try:
+    PORT = int(os.environ.get("GUFO_PORT", "8080"))
+except ValueError:
+    PORT = 8080
+BODY = b'{"error":{"message":"gufo model is still downloading; retry shortly","type":"server_error","code":"model_downloading"}}\n'
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _reply(self):
+        length = self.headers.get("Content-Length")
+        if length is not None:
+            try:
+                remaining = int(length)
+            except ValueError:
+                remaining = 0
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        self.send_response(503)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(BODY)))
+        self.send_header("Retry-After", "30")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(BODY)
+
+    do_GET = _reply
+    do_HEAD = _reply
+    do_POST = _reply
+    do_PUT = _reply
+    do_PATCH = _reply
+    do_DELETE = _reply
+
+
+def main():
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server.daemon_threads = True
+    print(f"gufo-ready-listener: holding {HOST}:{PORT} while the model downloads", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+PYEOF
+chmod 0755 /usr/local/bin/gufo-ready-listener.py
+
+# Serve wrapper: the single ExecStart entry point. When the model is
+# present it execs the real gufo binary directly. When the model is
+# missing it binds the API port with the ready listener, downloads the
+# model in the background, then replaces the listener with the real
+# server. Every unit rewrite points at this wrapper.
+cat <<'EOF' >/usr/local/bin/gufo-serve
+#!/usr/bin/env bash
+set -euo pipefail
+
+GUFO_BIN="${GUFO_BIN:-}"
+if [[ -z "$GUFO_BIN" ]]; then
+  if [[ -x /usr/bin/gufo ]]; then
+    GUFO_BIN=/usr/bin/gufo
+  elif [[ -x /usr/local/bin/gufo ]]; then
+    GUFO_BIN=/usr/local/bin/gufo
+  else
+    echo "gufo-serve: no gufo binary at /usr/bin/gufo or /usr/local/bin/gufo" >&2
+    exit 1
+  fi
+fi
+
+gufo_serve_exec_real() {
+  # shellcheck disable=SC2086
+  exec "$GUFO_BIN" serve --host "${GUFO_HOST:-0.0.0.0}" --port "${GUFO_PORT:-8080}" $GUFO_SERVER_ARGS $GUFO_MODALITY --model "$GUFO_MODEL" $GUFO_ARGS
+}
+
+if [[ -z "${GUFO_MODEL:-}" || -e "$GUFO_MODEL" ]]; then
+  gufo_serve_exec_real
+fi
+
+if [[ -z "${GUFO_MODEL_URL:-}" && -z "${GUFO_MODEL_URL2:-}" ]]; then
+  echo "gufo-serve: model ${GUFO_MODEL} is missing and no GUFO_MODEL_URL is configured" >&2
+  exit 1
+fi
+
+python3 /usr/local/bin/gufo-ready-listener.py &
+listener_pid=$!
+trap 'kill "$listener_pid" 2>/dev/null || true' TERM INT
+
+/usr/local/bin/gufo-model-fetch &
+fetch_pid=$!
+
+echo "gufo-serve: model ${GUFO_MODEL} is downloading; holding ${GUFO_HOST:-0.0.0.0}:${GUFO_PORT:-8080}" >&2
+
+if ! wait "$fetch_pid"; then
+  echo "gufo-serve: model download failed; exiting so systemd retries (partial download resumes)" >&2
+  kill "$listener_pid" 2>/dev/null || true
+  trap - TERM INT
+  exit 1
+fi
+
+kill "$listener_pid" 2>/dev/null || true
+wait "$listener_pid" 2>/dev/null || true
+trap - TERM INT
+gufo_serve_exec_real
+EOF
+chmod 0755 /usr/local/bin/gufo-serve
+
 msg_info "Creating Service"
 cat <<'EOF' >/etc/systemd/system/gufo.service
 [Unit]
@@ -807,8 +948,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/opt/gufo/gufo.env
-ExecStartPre=/usr/local/bin/gufo-model-fetch
-ExecStart=/usr/local/bin/gufo serve --host ${GUFO_HOST} --port ${GUFO_PORT} $GUFO_SERVER_ARGS $GUFO_MODALITY --model ${GUFO_MODEL} $GUFO_ARGS
+Environment=GUFO_BIN=${GUFO_BIN}
+ExecStart=/usr/local/bin/gufo-serve
 TimeoutStartSec=infinity
 Restart=on-failure
 RestartSec=10
@@ -821,19 +962,15 @@ EOF
 # Apply the detected Strix Halo override only; the env file keeps the
 # commented example for other ROCm builds.
 if [[ -n "${HSA_GFX_VERSION:-}" ]]; then
-  sed -i "/^ExecStartPre=/i Environment=HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}" /etc/systemd/system/gufo.service
-fi
-# The unit template names the stable /usr/local/bin/gufo path; point it
-# at the Debian package binary when the apt/release .deb method
-# installed Gufo instead.
-if [[ "$GUFO_BIN" != "/usr/local/bin/gufo" ]]; then
-  sed -i "s|^ExecStart=/usr/local/bin/gufo|ExecStart=${GUFO_BIN}|" /etc/systemd/system/gufo.service
+  sed -i "/^ExecStart=/i Environment=HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}" /etc/systemd/system/gufo.service
 fi
 systemctl daemon-reload
 systemctl enable -q gufo
-# The first start downloads the default model (about 17 GB) in the background.
+# The first start downloads the default model (about 17 GB) in the
+# background while the ready listener holds the API port.
 systemctl start --no-block gufo
-msg_ok "Created Service"
+GUFO_SVC_BIN="${GUFO_BIN:-/usr/local/bin/gufo}"
+msg_ok "Created Service (${GUFO_SVC_BIN} via gufo-serve)"
 
 motd_ssh
 customize

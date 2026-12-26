@@ -24,6 +24,13 @@ var_gpu="${var_gpu:-yes}"
 export var_gufo_version="${var_gufo_version:-}"
 export GUFO_VERSION="${GUFO_VERSION:-${var_gufo_version:-}}"
 
+# The official apt sources are external. Approve them by default so
+# unattended installs (no terminal on stdin) never block on a
+# confirmation prompt; set var_external_installer=no only on an
+# interactive terminal to be asked first.
+export var_external_installer="${var_external_installer:-yes}"
+export VAR_EXTERNAL_INSTALLER="${VAR_EXTERNAL_INSTALLER:-${var_external_installer:-yes}}"
+
 header_info "$APP"
 variables
 NSAPP="gufo"
@@ -283,7 +290,8 @@ function update_script() {
     sed -i 's/--api-key [^ ]*//g' "$GUFO_ENV_FILE" || true
   fi
   if [[ -f /etc/systemd/system/gufo.service ]]; then
-    sed -i "s|^ExecStart=.*|ExecStart=/usr/bin/gufo serve --host \${GUFO_HOST} --port \${GUFO_PORT} \$GUFO_SERVER_ARGS \$GUFO_MODALITY --model \${GUFO_MODEL} \$GUFO_ARGS|" /etc/systemd/system/gufo.service || true
+    sed -i "s|^ExecStart=.*|ExecStart=/usr/local/bin/gufo-serve|" /etc/systemd/system/gufo.service || true
+    sed -i "s|^Environment=GUFO_BIN=.*|Environment=GUFO_BIN=/usr/bin/gufo|" /etc/systemd/system/gufo.service || true
     grep -q '^LimitMEMLOCK=' /etc/systemd/system/gufo.service || sed -i '/^LimitNOFILE=/a LimitMEMLOCK=infinity' /etc/systemd/system/gufo.service || true
     systemctl daemon-reload || true
   fi

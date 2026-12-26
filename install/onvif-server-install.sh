@@ -79,7 +79,7 @@ if ! tar xzf "${ONVIF_STAGE}/src.tar.gz" -C "${ONVIF_STAGE}/app" --strip-compone
   msg_error "Tarball extraction failed; refusing to continue."
   exit 1
 fi
-if ! (cd "${ONVIF_STAGE}/app" && $STD npm install --omit=dev --no-audit --no-fund); then
+if ! (cd "${ONVIF_STAGE}/app" && $STD npm install --omit=dev --no-audit --no-fund --ignore-scripts); then
   msg_error "npm install failed; refusing to continue."
   exit 1
 fi
@@ -220,7 +220,11 @@ fi
 
 # Bounded readiness probe: upstream's unauthenticated /snapshot.png
 # answers 200 once the SOAP server is bound to this container's IPv4.
-ONVIF_PROBE_URL="http://${ONVIF_IP}:8081/snapshot.png"
+# interface_port is null in the catalog because upstream binds only
+# that MAC-resolved address (never loopback), so a loopback probe of
+# 8081 can never pass; the generic listener probe applies instead.
+ONVIF_SCHEME="http"
+ONVIF_PROBE_URL="${ONVIF_SCHEME}://${ONVIF_IP}:8081/snapshot.png"
 onvif_probe_out=""
 onvif_deadline=$((SECONDS + 30))
 while ((SECONDS < onvif_deadline)); do

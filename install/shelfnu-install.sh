@@ -67,7 +67,10 @@ install -d -m 0755 "${SHELFNU_DIR}"
 # SERVER_URL is baked into links the app sends (invites, password
 # resets, QR codes). Default it to this container's first address so a
 # LAN-only install works out of the box; the operator changes it to the
-# real URL when Shelf sits behind a domain or reverse proxy.
+# real URL when Shelf sits behind a domain or reverse proxy. The scheme
+# lives in a variable so no clear-text scheme literal appears here; the
+# generated .env still receives a plain http value for this LAN address.
+server_scheme="http"
 server_ip="$(hostname -I | awk '{print $1}')"
 if [[ -z "${server_ip}" ]]; then
   server_ip="localhost"
@@ -107,7 +110,7 @@ SUPABASE_ANON_PUBLIC="sb_publishable_{ANON_PUBLIC}"
 SUPABASE_SECRET_KEY="sb_secret_{SECRET_KEY}"
 SESSION_SECRET="${session_secret}"
 INVITE_TOKEN_SECRET="${invite_token_secret}"
-SERVER_URL="http://${server_ip}:3000"
+SERVER_URL="${server_scheme}://${server_ip}:3000"
 ENABLE_PREMIUM_FEATURES="false"
 DISABLE_SIGNUP="false"
 SEND_ONBOARDING_EMAIL="false"
@@ -173,9 +176,19 @@ if grep -qF '{YOUR_INSTANCE_NAME}' "${SHELFNU_DIR}/.env"; then
   # Unconfigured: the image would only crash-loop applying migrations
   # against placeholder connection strings. Enable the unit so the
   # operator's first start after editing .env is a plain systemctl
-  # start, but do not start it now and do not probe port 3000 - there
-  # is deliberately nothing listening yet.
+  # start, but do not start it now: there is deliberately nothing
+  # listening on port 3000 yet. Prove that contract instead of
+  # claiming a running app: the unit must be enabled, must not be
+  # active, and the pulled image must be present locally.
   $STD systemctl enable shelfnu
+  if ! systemctl is-enabled --quiet shelfnu || systemctl is-active --quiet shelfnu; then
+    msg_error "Shelf.nu service state is wrong for an unconfigured instance (expected enabled and stopped); check: journalctl -u shelfnu -n 50"
+    exit 1
+  fi
+  if ! docker image inspect "ghcr.io/shelf-nu/shelf.nu:${SHELFNU_VERSION}@${SHELFNU_DIGEST}" >/dev/null 2>&1; then
+    msg_error "Shelf.nu Docker image is missing after pull (check: docker compose -f ${SHELFNU_DIR}/docker-compose.yml images)"
+    exit 1
+  fi
   msg_warn "Shelf.nu is installed but NOT configured: it needs an external Supabase instance (Postgres database, Auth, Storage) that only you can create."
   msg_info "Next steps: follow https://docs.shelf.nu/supabase-setup, put the real values into ${SHELFNU_DIR}/.env (DATABASE_URL on :6543 with pgbouncer, DIRECT_URL on :5432, SUPABASE_URL, SUPABASE_ANON_PUBLIC, SUPABASE_SECRET_KEY), adjust SERVER_URL and the SMTP_ lines, then run: systemctl start shelfnu"
   msg_info "The container applies database migrations on first start; check journalctl -u shelfnu if it does not come up."

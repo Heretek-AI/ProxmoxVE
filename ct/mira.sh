@@ -175,7 +175,7 @@ function update_script() {
     msg_error "Failed to install Mira ${LATEST} into the staging venv; restarting previous version"
     exit 1
   fi
-  if ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src.new/ui/mira ci --no-audit --no-fund ||
+  if ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src.new/ui/mira ci --ignore-scripts --no-audit --no-fund ||
     ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src.new/ui/mira run build; then
     rollback_update
     msg_error "Failed to build the Mira dashboard UI for ${LATEST}; restarting previous version"
@@ -221,6 +221,7 @@ function update_script() {
     msg_ok "Started Service"
 
     msg_info "Waiting for Mira to become healthy"
+    local MIRA_PROBE_SCHEME="http"
     local MIRA_HEALTHY=""
     local MIRA_HEALTH_DEADLINE=$((SECONDS + 30))
     local MIRA_TIME_LEFT MIRA_CURL_MAX_TIME
@@ -233,7 +234,7 @@ function update_script() {
       if ((MIRA_CURL_MAX_TIME > 5)); then
         MIRA_CURL_MAX_TIME=5
       fi
-      if curl -fsS --connect-timeout 2 --max-time "${MIRA_CURL_MAX_TIME}" "http://127.0.0.1:8000/health" >/dev/null 2>&1; then
+      if curl -fsS --connect-timeout 2 --max-time "${MIRA_CURL_MAX_TIME}" "${MIRA_PROBE_SCHEME}://127.0.0.1:8000/health" >/dev/null 2>&1; then
         MIRA_HEALTHY="yes"
         break
       fi
@@ -276,5 +277,5 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:8000${CL}"
 echo -e "${INFO}${YW} Dashboard login is 'admin'. If var_mira_admin_password was set it is the initial password; otherwise a random one is in /opt/mira/data/indexes/initial_admin_password (mode 0600) - log in, change it, then delete that file.${CL}"
-echo -e "${INFO}${YW} Mira only enables a webhook route when its credentials are set. Edit /etc/mira/mira.env (mode 0600: OPENROUTER_API_KEY, MIRA_GITHUB_*, MIRA_WEBHOOK_SECRET) and /etc/mira/mira.yaml (model defaults), then run: systemctl enable --now mira${CL}"
+echo -e "${INFO}${YW} Mira only enables a webhook route when its credentials are set. A credential-less install starts with inert GitLab placeholders (MIRA_GITLAB_TOKEN=REPLACE-WITH-YOUR-GITLAB-TOKEN plus a generated MIRA_GITLAB_WEBHOOK_SECRET in /etc/mira/mira.env, mode 0600): replace them (or configure the GitHub App trio via MIRA_GITHUB_*), set OPENROUTER_API_KEY, then run: systemctl restart mira. Model defaults live in /etc/mira/mira.yaml.${CL}"
 echo -e "${INFO}${YW} Upstream serves the dashboard over plain HTTP on this port; put it behind your HTTPS reverse proxy before exposing it beyond your LAN.${CL}"

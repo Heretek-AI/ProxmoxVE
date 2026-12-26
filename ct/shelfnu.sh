@@ -264,6 +264,6 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+echo -e "${INFO}${YW} Once configured and started, Shelf.nu is reachable at:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:3000${CL}"
 echo -e "${INFO}${YW} Shelf.nu needs an external Supabase instance (database, auth, storage). If the installer reported this instance unconfigured, complete the Supabase values in /opt/shelfnu/.env per https://docs.shelf.nu/supabase-setup, then run: systemctl start shelfnu${CL}"

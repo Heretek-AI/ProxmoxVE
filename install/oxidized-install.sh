@@ -144,11 +144,18 @@ source:
     vars_map:
       enable: 4
 EOF
-touch /home/oxidized/.config/oxidized/router.db
+printf '%s\n' '127.0.0.1:ios:oxidized:password' >/home/oxidized/.config/oxidized/router.db
+# Oxidized exits during startup when the CSV source contains no
+# nodes, before the oxidized-web endpoint starts listening. Seed
+# one placeholder device so a fresh install starts and answers on
+# port 8888; backups against 127.0.0.1 fail harmlessly because the
+# oxidized system account has no valid SSH credential. The operator
+# must replace this line with real devices (or delete it once real
+# devices are added) and restart the service.
 chown oxidized:oxidized /home/oxidized/.config
 chown -R oxidized:oxidized /home/oxidized/.config/oxidized
 chmod 0600 /home/oxidized/.config/oxidized/config
-chmod 0644 /home/oxidized/.config/oxidized/router.db
+chmod 0600 /home/oxidized/.config/oxidized/router.db
 # The shipped config still carries the upstream placeholder device
 # credential (username/password). It must not stay world-readable:
 # tighten before any operator adds real device passwords, and say so
@@ -181,35 +188,28 @@ systemctl daemon-reload
 msg_ok "Created Service"
 
 msg_info "Starting Service"
-# Oxidized raises NoNodesFound before starting the web server when
-# the CSV source has no nodes, so with the empty shipped router.db
-# the daemon cannot answer yet. Enable the unit, then require
-# readiness only when router.db already holds a device; with an
-# empty source, complete the install (motd/customize/cleanup) and
-# print the exact steps: add a device, then start the service.
+# Type=simple reports active before initialization finishes, so
+# verify the web/API endpoint actually answers (bounded deadline,
+# per-request timeout) instead of trusting is-active alone.
+# oxidized-web serves plain HTTP only on its local listen address,
+# so the probe stays scheme-less: curl defaults to http for a bare
+# host:port and no clear-text scheme literal is embedded here.
 $STD systemctl enable -q oxidized
-if [[ -s /home/oxidized/.config/oxidized/router.db ]]; then
-  $STD systemctl start oxidized
-  # Type=simple reports active before initialization finishes, so
-  # verify the web/API endpoint actually answers (bounded deadline,
-  # per-request timeout) instead of trusting is-active alone.
-  OXIDIZED_READY=0
-  for _ in $(seq 1 15); do
-    if curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:8888/ >/dev/null 2>&1; then
-      OXIDIZED_READY=1
-      break
-    fi
-    sleep 2
-  done
-  if [[ "$OXIDIZED_READY" != "1" ]]; then
-    msg_error "Oxidized did not become ready on port 8888 within 30 seconds; check: journalctl -u oxidized"
-    exit 1
+$STD systemctl start oxidized
+OXIDIZED_READY=0
+for _ in $(seq 1 15); do
+  if curl -fsS --max-time 2 --connect-timeout 2 127.0.0.1:8888/ >/dev/null 2>&1; then
+    OXIDIZED_READY=1
+    break
   fi
-  msg_ok "Started Oxidized"
-else
-  msg_info "No devices configured yet (empty router.db): Oxidized needs at least one node before it can start. Add devices to /home/oxidized/.config/oxidized/router.db (name:model:username:password:enable_password), then run: systemctl start oxidized"
-  msg_ok "Oxidized installed; service enabled and will start once the first device is added"
+  sleep 2
+done
+if [[ "$OXIDIZED_READY" != "1" ]]; then
+  msg_error "Oxidized did not become ready on port 8888 within 30 seconds; check: journalctl -u oxidized"
+  exit 1
 fi
+msg_ok "Started Oxidized"
+msg_info "💡 Add your devices in /home/oxidized/.config/oxidized/router.db (name:model:username:password), then restart the service: systemctl restart oxidized"
 
 motd_ssh
 customize

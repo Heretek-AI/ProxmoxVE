@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "The IPC/GUI web interface is disabled by default. To enable it, set \"IPC\": true in /opt/archisteamfarm/config/ASF.json and restart the service. With no IPC.config file, the interface listens on localhost:1242 only. To expose it to a network, set IPCPassword and add an IPC.config file with a Kestrel endpoint in /opt/archisteamfarm/config. Otherwise, use SSH port forwarding.",
+      "text": "The IPC/GUI web interface is enabled by default on localhost:1242 only (the installer seeds \"IPC\": true in /opt/archisteamfarm/config/ASF.json, and with no IPC.config file Kestrel binds to loopback). Reach it inside the container or over SSH forwarding: ssh -L 1242:127.0.0.1:1242. To expose it to a network, set IPCPassword and add an IPC.config file with a Kestrel endpoint in /opt/archisteamfarm/config. Otherwise, use SSH port forwarding.",
       "type": "warning"
     },
     {
@@ -41,7 +41,7 @@
       "type": "warning"
     },
     {
-      "text": "The installer seeds /opt/archisteamfarm/config/ASF.json with \"IPC\": false and \"UpdatePeriod\": 0, so ASF does not apply its own auto-updates (updates happen only via /usr/bin/update). Edit that file and add your bot configs there, then run: systemctl restart archisteamfarm",
+      "text": "The installer seeds /opt/archisteamfarm/config/ASF.json with \"IPC\": true (loopback:1242, the catalog interface_port) and \"UpdatePeriod\": 0, so ASF does not apply its own auto-updates (updates happen only via /usr/bin/update). Edit that file and add your bot configs there, then run: systemctl restart archisteamfarm",
       "type": "info"
     },
     {

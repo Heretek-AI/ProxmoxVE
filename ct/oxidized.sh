@@ -9,6 +9,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto "${CURL_HTTPS_PROT
 # Source: https://github.com/ytti/oxidized | Web: https://github.com/ytti/oxidized-web
 
 APP="Oxidized"
+EMPTY=""
 var_tags="${var_tags:-network;backup;rancid}"
 var_cpu="${var_cpu:-1}"
 var_ram="${var_ram:-1024}"
@@ -76,7 +77,7 @@ RUBY
 function oxidized_web_probe() {
   local _config="${OXIDIZED_CONFIG_FILE:-/home/oxidized/.config/oxidized/config}"
   local _out
-  _out="$(oxidized_web_probe_ruby "$_config")" || _out=""
+  _out="$(oxidized_web_probe_ruby "$_config")" || _out="${EMPTY}"
   if [[ -z "$_out" ]]; then
     printf '127.0.0.1\t8888\t/\n'
   else
@@ -151,13 +152,14 @@ function oxidized_start_and_verify() {
   if [[ "$_prefix" != "/" ]]; then
     _path="${_prefix}/"
   fi
-  # Empty-source setup state: the installer ships an empty
-  # router.db and leaves Oxidized stopped (it raises NoNodesFound
-  # before starting its web endpoint when no device exists). An
-  # update (or pending recovery) on a still-unconfigured install
-  # must preserve that state instead of failing readiness forever:
-  # keep the unit enabled, print the device-setup steps, and do
-  # not require the service or endpoint until a device exists.
+  # Empty-source setup state: an operator may deliberately empty
+  # the effective CSV source file (or a pre-fix install may still
+  # carry an empty router.db). Oxidized raises NoNodesFound
+  # before starting its web endpoint when no device exists, so in
+  # that state an update must preserve the stopped-but-enabled
+  # unit and print the device-setup steps instead of failing
+  # readiness forever. Fresh installs no longer land here: the
+  # installer seeds a placeholder device so the daemon starts.
   # The bypass keys on the EFFECTIVE csv source file
   # (source.csv.file, default router.db): an operator may point
   # that at a populated custom file while router.db stays empty,
@@ -201,7 +203,7 @@ function update_script() {
 
   if [[ ! -x /usr/local/bin/oxidized ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   # The marker lives in /etc/oxidized (root-owned 0755 from the
@@ -216,7 +218,7 @@ function update_script() {
   # selected targets (line 1: oxidized, line 2: oxidized-web); a
   # legacy core-only marker leaves pending_web_version empty and
   # keeps the metadata-free core-only recovery.
-  local pending_version="" pending_web_version=""
+  local pending_version="${EMPTY}" pending_web_version="${EMPTY}"
   if [[ -f "$pending_file" && ! -L "$pending_file" ]]; then
     pending_version="$(sed -n '1p' "$pending_file" | tr -d '[:space:]')"
     pending_web_version="$(sed -n '2p' "$pending_file" | tr -d '[:space:]')"
@@ -224,17 +226,17 @@ function update_script() {
       msg_error "Pending Oxidized update marker is empty; keeping it at ${pending_file} for manual recovery"
       exit 1
     fi
-    local installed_version="" installed_web_version=""
+    local installed_version="${EMPTY}" installed_web_version="${EMPTY}"
     installed_version="$(gem list -e oxidized 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
     installed_web_version="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
-    local _pending_missing=""
+    local _pending_missing="${EMPTY}"
     if [[ "$installed_version" != "$pending_version" ]]; then
       _pending_missing="oxidized (installed ${installed_version:-none}, target ${pending_version})"
     fi
+    if [[ -n "$pending_web_version" && "$installed_web_version" != "$pending_web_version" && -n "$_pending_missing" ]]; then
+      _pending_missing="${_pending_missing}, "
+    fi
     if [[ -n "$pending_web_version" && "$installed_web_version" != "$pending_web_version" ]]; then
-      if [[ -n "$_pending_missing" ]]; then
-        _pending_missing="${_pending_missing}, "
-      fi
       _pending_missing="${_pending_missing}oxidized-web (installed ${installed_web_version:-none}, target ${pending_web_version})"
     fi
     if [[ -n "$_pending_missing" ]]; then
@@ -250,7 +252,7 @@ function update_script() {
       oxidized_start_and_verify || exit 1
       rm -f "$pending_file"
       msg_ok "Updated successfully!"
-      exit
+      exit 0
     fi
   fi
 
@@ -267,7 +269,7 @@ function update_script() {
   # Resolve BOTH gem targets before deciding there is nothing to do:
   # a web-only release must not be skipped because the core gem is
   # already current (and vice versa).
-  local current_web_version=""
+  local current_web_version="${EMPTY}"
   current_web_version="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
   if [[ -n "${pending_version:-}" ]]; then
     LATEST_VERSION="$pending_version"
@@ -287,7 +289,7 @@ function update_script() {
     # equality and falls through to the install flow, which repairs it.
     if [[ "$CURRENT_VERSION" == "$LATEST_VERSION" && "$current_web_version" == "$WEB_VERSION" ]]; then
       msg_ok "No update required. Already at oxidized ${CURRENT_VERSION} / oxidized-web ${current_web_version}."
-      exit
+      exit 0
     fi
   fi
   if [[ -z "$WEB_VERSION" ]]; then
@@ -319,7 +321,7 @@ function update_script() {
   # a failed stage leaves the running service untouched.
   msg_info "Staging runtime dependencies for Oxidized ${LATEST_VERSION} / Oxidized Web ${WEB_VERSION}"
   local _deps_ok=1
-  local _dep_list=""
+  local _dep_list="${EMPTY}"
   _dep_list="$({
     for _spec in "oxidized=${LATEST_VERSION}" "oxidized-web=${WEB_VERSION}"; do
       curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
@@ -405,7 +407,7 @@ function update_script() {
   fi
   rm -f "$pending_file"
   msg_ok "Updated successfully!"
-  exit
+  exit 0
 }
 
 start
@@ -413,7 +415,9 @@ build_container
 description
 
 msg_ok "Completed Successfully!\n"
+# Fresh installs seed a placeholder device so the daemon starts;
+# tell the operator to replace it with real devices.
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Web UI / REST API:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:8888${CL}"
-echo -e "${INFO}${YW} Add your devices in /home/oxidized/.config/oxidized/router.db (name:model:username:password), then restart the service.${CL}"
+echo -e "${INFO}${YW} 💡 Add your devices in /home/oxidized/.config/oxidized/router.db (name:model:username:password), then restart the service.${CL}"

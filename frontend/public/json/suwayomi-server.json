@@ -1,0 +1,52 @@
+{
+  "name": "Suwayomi-Server",
+  "slug": "suwayomi-server",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4567,
+  "documentation": "https://github.com/Suwayomi/Suwayomi-Server/wiki/Configuring-Tachidesk-Server",
+  "website": "https://github.com/Suwayomi/Suwayomi-Server",
+  "logo": null,
+  "config_path": "/var/lib/suwayomi-server/server.conf",
+  "description": "Suwayomi-Server is a free and open source manga reader server that runs extensions built for Mihon (Tachiyomi). It serves a bundled WebUI on port 4567, manages a library with categories and automated chapter downloads, and can sync with Mihon/Neko clients and trackers such as MyAnimeList and AniList. This LXC runs the official upstream Suwayomi-Server jar release (SHA-256 verified against the release Checksums.sha256) natively on Java as the dedicated suwayomi-server system user.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/suwayomi-server.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The bundled WebUI is available at <IP>:4567 (plain HTTP) and has no default login. Anyone on the network who can reach port 4567 can use the server, so do not expose it to the internet without putting an authenticating reverse proxy in front of it.",
+      "type": "warning"
+    },
+    {
+      "text": "Config and data (library, downloads, extensions) live under /var/lib/suwayomi-server; the server config is /var/lib/suwayomi-server/server.conf (upstream default port 4567, seeded from the jar's server-reference.conf on first install). Back up that directory before major updates.",
+      "type": "info"
+    },
+    {
+      "text": "Updates download the official Suwayomi-Server jar release from GitHub, verify it against the release's published Checksums.sha256, and only then swap the jar (the running service is stopped only for the swap, with rollback to the previous jar on failure). WebView/JCEF extension support needs a graphical session and is not enabled in this headless LXC service.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the dedicated suwayomi-server system user from /var/lib/suwayomi-server with a hardened systemd unit (ProtectSystem=strict, only /var/lib/suwayomi-server writable).",
+      "type": "info"
+    }
+  ]
+}

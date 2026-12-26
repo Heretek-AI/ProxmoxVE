@@ -1,0 +1,52 @@
+{
+  "name": "PS3 NET Server",
+  "slug": "ps3-net-server",
+  "categories": [
+    24
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 38008,
+  "documentation": "https://github.com/aldostools/webMAN-MOD/wiki/~-PS3-NET-Server",
+  "website": "https://aldostools.github.io/webMAN-MOD/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/playstation.webp",
+  "config_path": "/etc/systemd/system/ps3netsrv.service",
+  "description": "PS3 NET Server (ps3netsrv) streams PS3 game ISOs and folders from this container to a PlayStation 3 (webMAN/netiso) over the LAN on TCP port 38008. It installs the official aldostools Linux build (the same ps3netsrv releases shipped with webMAN-MOD, SHA-256 verified) and runs it as a systemd service serving /srv/ps3netsrv.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ps3-net-server.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Upstream publishes amd64 Linux builds only; this script refuses to install on other architectures.",
+      "type": "info"
+    },
+    {
+      "text": "Bind-mount your PS3 game library onto the content directory (/srv/ps3netsrv by default, override with var_ps3netsrv_content_dir). PS3ISO, GAMES and PSXISO subdirectories are created for you.",
+      "type": "info"
+    },
+    {
+      "text": "The ps3netsrv protocol has no authentication. Keep the container on a trusted LAN and optionally restrict source IPs with var_ps3netsrv_whitelist (e.g. 192.168.1.*). The listening port defaults to 38008 and can be changed with var_ps3netsrv_port.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the latest aldostools/ps3netsrv release ZIP is SHA-256 verified against the published digest and the staged binary is validated before the service is stopped, so a failed update leaves the running service untouched.",
+      "type": "info"
+    }
+  ]
+}

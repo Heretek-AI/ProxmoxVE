@@ -1,0 +1,52 @@
+{
+  "name": "Pingvin Share X",
+  "slug": "pingvin-share-x",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://smp46.github.io/pingvin-share-x/introduction",
+  "website": "https://github.com/smp46/pingvin-share-x",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons/webp/pingvin-share.webp",
+  "config_path": "/opt/pingvin-share-x/.env",
+  "description": "Pingvin Share X is a secure and easy self-hosted file sharing platform and an alternative to WeTransfer. Share files using a link with unlimited size (limited only by disk space), expiration dates, visitor limits and passwords, reverse shares, email recipients, OIDC/LDAP authentication, ClamAV scanning, and local or S3 storage. A maintained fork of Pingvin Share.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/pingvin-share-x.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web interface on port 3000 and complete the first-run setup in your browser to create the administrator account.",
+      "type": "info"
+    },
+    {
+      "text": "Runs the official smp46/pingvin-share-x Docker image under Docker Compose inside the LXC (nested Docker, no host socket passthrough). Uploaded files and app data live in /opt/pingvin-share-x/data (bind mount) and survive image updates.",
+      "type": "info"
+    },
+    {
+      "text": "The image tag is pinned in /opt/pingvin-share-x/.env (PINGVIN_VERSION=v2.3.0). Updates go through /usr/bin/update: the new image is pulled before the running stack is touched, data/ and .env are snapshotted to /opt/pingvin-share-x/backups/ first, and the pin is rolled back if the new release never becomes healthy on port 3000.",
+      "type": "info"
+    },
+    {
+      "text": "Put a TLS reverse proxy in front of port 3000 before exposing the instance. Configure SMTP, OIDC/LDAP, ClamAV or S3 storage in the web UI settings after first sign-in.",
+      "type": "info"
+    }
+  ]
+}

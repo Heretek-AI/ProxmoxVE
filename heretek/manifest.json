@@ -4331,6 +4331,21 @@
       "tested_at": "2026-12-25T10:10:03Z",
       "uses_homebrew_tap": false
     },
+    "pingvin-share-x": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "f4fca116c87e632501519314fc3eb964a817c32e",
+      "ct_script": "ct/pingvin-share-x.sh",
+      "frontend_json": "frontend/public/json/pingvin-share-x.json",
+      "install_script": "install/pingvin-share-x-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 1372,
+      "status": "PASS",
+      "tested_at": "2026-12-26T14:13:16Z",
+      "uses_homebrew_tap": false
+    },
     "pipped": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

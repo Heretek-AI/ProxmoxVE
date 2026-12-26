@@ -6541,6 +6541,21 @@
       "status": "PASS",
       "tested_at": "2026-12-25T11:43:00Z",
       "uses_homebrew_tap": false
+    },
+    "ironmount": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/ironmount.sh",
+      "frontend_json": "frontend/public/json/ironmount.json",
+      "install_script": "install/ironmount-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 379,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
     }
   },
   "classification_values": [

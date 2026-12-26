@@ -1,0 +1,52 @@
+{
+  "name": "Ironmount",
+  "slug": "ironmount",
+  "categories": [
+    7
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4096,
+  "documentation": "https://zerobyte.app/docs/quickstart",
+  "website": "https://zerobyte.app",
+  "logo": "https://raw.githubusercontent.com/nicotsx/zerobyte/main/public/images/zerobyte.png",
+  "config_path": "/opt/ironmount/.env",
+  "description": "Ironmount (now Zerobyte) is a backup automation control plane built on Restic for self-hosters. It provides a modern web interface to schedule, monitor, restore and maintain encrypted backups across local disks, NAS shares (NFS/SMB), WebDAV, SFTP and rclone remotes. The script installs the official Zerobyte v0.47.1 release natively in the container (prebuilt zerobyte-agent binary when available, otherwise a Node.js source build), and runs the web service as the unprivileged ironmount user on port 4096.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ironmount.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web interface on port 4096. The service speaks plain HTTP; keep the container on a trusted network or front it with an authenticated TLS reverse proxy before exposing it beyond your LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration lives in /opt/ironmount/.env (HOST, PORT, NODE_ENV). Application data is kept in /opt/ironmount/data and is preserved across updates; backups you define point at Restic repositories on local disks, NAS shares, or cloud/rclone remotes.",
+      "type": "info"
+    },
+    {
+      "text": "The upstream project was renamed from nicotsx/ironmount to nicotsx/zerobyte; GitHub redirects the old name. Repositories created by Ironmount/Zerobyte remain standard Restic repositories and can be opened with the Restic CLI.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release is downloaded, checksum-verified and probed in staging before it is swapped in, with automatic rollback to the previous build on failure. If neither the prebuilt agent nor a source build can run, a watchdog listener keeps port 4096 diagnosable (see journalctl -u ironmount) until the next successful update. Licensed under MIT.",
+      "type": "info"
+    }
+  ]
+}

@@ -2552,6 +2552,21 @@
       "tested_at": "2026-12-26T19:16:41Z",
       "uses_homebrew_tap": false
     },
+    "jumpserver": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/jumpserver.sh",
+      "frontend_json": "frontend/public/json/jumpserver.json",
+      "install_script": "install/jumpserver-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 604,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "k3s": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

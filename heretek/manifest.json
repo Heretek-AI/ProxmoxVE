@@ -4243,7 +4243,7 @@
     },
     "pgbackweb": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "a1250ac1f314ba916a8b54ab2826ff41feee7cd9",
       "ct_script": "ct/pgbackweb.sh",
       "frontend_json": "frontend/public/json/pgbackweb.json",
       "install_script": "install/pgbackweb-install.sh",
@@ -4252,8 +4252,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:54:23Z",
       "uses_homebrew_tap": false
     },
     "phanpy": {

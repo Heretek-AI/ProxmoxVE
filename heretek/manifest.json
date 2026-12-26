@@ -153,17 +153,17 @@
     },
     "airconnect": {
       "classification": "heretek-override",
-      "commit_sha": null,
+      "commit_sha": "8bc010b397e93b5035dc521f4c09729f296a6e9a",
       "ct_script": "ct/airconnect.sh",
       "frontend_json": "frontend/public/json/airconnect.json",
       "install_script": "install/airconnect-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:20:32Z",
       "uses_homebrew_tap": false
     },
     "airdcpp": {

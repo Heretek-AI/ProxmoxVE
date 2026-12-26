@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T22:35:30Z`
-- **Tracked coverage:** 455/455 heretek-exclusive apps
-- **Tested:** 455/455 (318 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=359, slow=96
+- **Tested at (UTC):** `2026-12-26T23:06:39Z`
+- **Tracked coverage:** 456/456 heretek-exclusive apps
+- **Tested:** 456/456 (319 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=360, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 318 |
+| `PASS` | 319 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -249,6 +249,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `mend-renovate-ce` | PASS | `PASS` | no | `79e401624bd0fd344e7d3d0bfddc60d57106ceee` | fast | 2026-12-26T13:35:14Z |
 | `mermaid` | PASS | `PASS` | no | `3a6183bec1ec392079a0ddb44cb1ce5f8d03e1bb` | fast | 2026-12-26T16:08:26Z |
 | `mermaid-live-editor` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:23:26Z |
+| `meshcentral` | PASS | `PASS` | no | `2b32c88ef28bf8263eaad5d06e9566e6b51cc432` | fast | 2026-12-26T23:06:39Z |
 | `meshmonitor` | PASS | `PASS` | no | `9bdda60d773cc21ef2d9a10c6120b4cc0ae65e0d` | fast | 2026-12-25T21:40:31Z |
 | `mindwtr-cloud` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:21:54Z |
 | `minecraft-server` | PASS | `PASS` | no | `abec0d51deb7b8bdb521140347bfcd33da4097f7` | fast | 2026-12-26T13:35:14Z |

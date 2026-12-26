@@ -1759,6 +1759,14 @@
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:23:26Z"
   },
+  "meshcentral": {
+    "classification": "PASS",
+    "commit_sha": "2b32c88ef28bf8263eaad5d06e9566e6b51cc432",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T23:06:39Z"
+  },
   "meshmonitor": {
     "classification": "PASS",
     "commit_sha": "9bdda60d773cc21ef2d9a10c6120b4cc0ae65e0d",

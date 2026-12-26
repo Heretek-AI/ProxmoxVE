@@ -16,7 +16,8 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_bewcloud_version="${var_bewcloud_version:-}"
+EMPTY=""
+export var_bewcloud_version="${var_bewcloud_version:-${EMPTY}}"
 
 header_info "$APP"
 variables
@@ -38,7 +39,7 @@ function update_script() {
     exit 1
   fi
 
-  local pinned=""
+  local pinned="${EMPTY}"
   if [[ -n "${var_bewcloud_version:-}" && "${var_bewcloud_version}" != "latest" ]]; then
     pinned="v${var_bewcloud_version#v}"
   fi

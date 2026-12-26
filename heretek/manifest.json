@@ -781,6 +781,21 @@
       "tested_at": "2026-12-25T07:36:49Z",
       "uses_homebrew_tap": false
     },
+    "corteza-crm": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "4c9453999c0d037e07a01cb28fcaeb714cece755",
+      "ct_script": "ct/corteza-crm.sh",
+      "frontend_json": "frontend/public/json/corteza-crm.json",
+      "install_script": "install/corteza-crm-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 172,
+      "status": "PASS",
+      "tested_at": "2026-12-26T00:33:54Z",
+      "uses_homebrew_tap": false
+    },
     "crawlab": {
       "classification": "heretek-exclusive",
       "commit_sha": null,
@@ -1276,6 +1291,21 @@
       "status": "UNTESTED",
       "tested_at": null,
       "uses_homebrew_tap": true
+    },
+    "every-gauzy": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "40479b51465d7353e5a029bdb2e1d5742a6cfd08",
+      "ct_script": "ct/every-gauzy.sh",
+      "frontend_json": "frontend/public/json/every-gauzy.json",
+      "install_script": "install/every-gauzy-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 264,
+      "status": "PASS",
+      "tested_at": "2026-12-26T01:42:20Z",
+      "uses_homebrew_tap": false
     },
     "exo": {
       "classification": "heretek-exclusive",
@@ -2491,6 +2521,21 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T09:00:48Z",
+      "uses_homebrew_tap": false
+    },
+    "komga-kavita-metadata-fetcher": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "71d4d75eab3e139f499d054e0a7e2b0ee3a033eb",
+      "ct_script": "ct/komga-kavita-metadata-fetcher.sh",
+      "frontend_json": "frontend/public/json/komga-kavita-metadata-fetcher.json",
+      "install_script": "install/komga-kavita-metadata-fetcher-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 223,
+      "status": "PASS",
+      "tested_at": "2026-12-26T01:03:30Z",
       "uses_homebrew_tap": false
     },
     "kratos": {
@@ -4406,6 +4451,21 @@
       "tested_at": "2026-12-25T10:20:48Z",
       "uses_homebrew_tap": false
     },
+    "ps3-net-server": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "27f8a7a0b232508a1dfe2532eac42c659096a1a5",
+      "ct_script": "ct/ps3-net-server.sh",
+      "frontend_json": "frontend/public/json/ps3-net-server.json",
+      "install_script": "install/ps3-net-server-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 306,
+      "status": "PASS",
+      "tested_at": "2026-12-26T02:35:14Z",
+      "uses_homebrew_tap": false
+    },
     "ps3netsrv": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -5517,6 +5577,21 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T11:12:26Z",
+      "uses_homebrew_tap": false
+    },
+    "theengs-bluetooth-proxy": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "af7549390d6454c5602684d3b8d48d44f18e7984",
+      "ct_script": "ct/theengs-bluetooth-proxy.sh",
+      "frontend_json": "frontend/public/json/theengs-bluetooth-proxy.json",
+      "install_script": "install/theengs-bluetooth-proxy-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 278,
+      "status": "PASS",
+      "tested_at": "2026-12-26T02:06:15Z",
       "uses_homebrew_tap": false
     },
     "theengs-gateway": {

@@ -4180,6 +4180,21 @@
       "tested_at": "2026-12-25T10:02:35Z",
       "uses_homebrew_tap": false
     },
+    "ory-hydra": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "f7388293a836a4b5c3d7b7d81cc4f423ce8b530d",
+      "ct_script": "ct/ory-hydra.sh",
+      "frontend_json": "frontend/public/json/ory-hydra.json",
+      "install_script": "install/ory-hydra-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 420,
+      "status": "PASS",
+      "tested_at": "2026-12-26T18:04:42Z",
+      "uses_homebrew_tap": false
+    },
     "ory-kratos": {
       "classification": "heretek-exclusive",
       "commit_sha": "cee147abf968753fe04eb662df793f9c4d57bc0a",

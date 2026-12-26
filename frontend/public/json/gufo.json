@@ -13,7 +13,7 @@
   "website": "https://github.com/gufo-org/gufo",
   "logo": "https://raw.githubusercontent.com/gufo-org/gufo/main/assets/gufo-logo.jpg",
   "config_path": "/opt/gufo/gufo.env",
-  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen3.8, DeepSeek V4 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs a prebuilt Heretek tap package when one is published, and otherwise falls back to the official Debian package and then the official Nix release build using prebuilt ROCm from the Gufo binary cache. Gufo ignores API keys; any Bearer token is accepted.",
+  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen3.8, DeepSeek V4 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs the official Gufo Debian package from the AMD ROCm and Gufo apt repositories inside the container, falling back to the checksum-verified official GitHub release .deb and then the official native Linux binary from gufo-org/gufo releases. Updates reuse the same verified logic, preserve the env file and downloaded models, and migrate legacy installs to the official package. Gufo ignores API keys; any Bearer token is accepted.",
   "install_methods": [
     {
       "type": "default",
@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "The install tries the prebuilt Heretek tap package first. If no tap package is published, it installs the official Debian package from the AMD ROCm and Gufo apt repositories and runs the official Nix installer from nixos.org and asks before it does. Set var_external_installer=yes for unattended installs.",
+      "text": "The install configures the official AMD ROCm apt repository and the official Gufo apt repository (apt.gufo.blog, via its archive keyring package), asks before adding the external apt repository, and installs the gufo Debian package. If the apt repository is unavailable it falls back to the checksum-verified official GitHub release .deb, then the official native Linux binary. Set var_external_installer=yes for unattended installs.",
       "type": "info"
     },
     {
@@ -65,7 +65,7 @@
       "type": "info"
     },
     {
-      "text": "If a release has no tap package yet and is not in the Gufo binary cache, installing or updating compiles it locally and takes much longer.",
+      "text": "Updates via /usr/bin/update re-run the same verified apt/release logic, preserve /opt/gufo/gufo.env and downloaded models, and restart the service only after a verified install. Pin an exact version with GUFO_VERSION or var_gufo_version (for example 0.42.0); empty or latest resolves the newest upstream release.",
       "type": "info"
     }
   ]

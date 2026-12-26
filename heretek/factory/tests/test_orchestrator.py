@@ -565,3 +565,57 @@ def test_finalize_detapped_failure_records_honest_fail_status(
     assert entry["commit_sha"] == candidate_sha
     create_calls = [argv for argv, _env in _calls if argv[:3] == ["gh", "pr", "create"]]
     assert create_calls and "detap alpha (gate FAIL_BUILD" in " ".join(create_calls[0])
+
+
+def test_fix_log_lookup_targets_prefers_manifest_tested_sha() -> None:
+    entry = {"commit_sha": "b" * 40, "lane": "fast"}
+    targets = wo._fix_log_lookup_targets(entry, "a" * 40, "slow")
+    assert targets == [("b" * 40, "fast"), ("a" * 40, "slow")]
+
+
+def test_fix_log_lookup_targets_falls_back_to_base_lane() -> None:
+    assert wo._fix_log_lookup_targets({}, "a" * 40, "slow") == [("a" * 40, "slow")]
+
+
+def test_transport_bundle_removes_remote_bundle_after_fetch() -> None:
+    import inspect
+
+    src = inspect.getsource(wo._transport_bundle_to_shard)
+    assert "git -C /srv/factory/repo fetch -q" in src
+    assert "rm -f" in src
+
+
+def test_run_matches_app_supports_batch_apps_list() -> None:
+    batch_run = types.SimpleNamespace(
+        workflow_name="agent_fix",
+        status="RUNNING",
+        workflow_run_id="run-batch",
+        id="run-batch",
+        parent_workflow_run_id=None,
+        input={"apps": ["caddy", "beta"]},
+    )
+    assert wo._run_matches_app(batch_run, "caddy", exclude_run_id="other")
+    assert not wo._run_matches_app(batch_run, "caddy", exclude_run_id="run-batch")
+
+
+def test_orchestrator_agent_fix_batch_dry_run() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(FACTORY_DIR / "worker_orchestrator.py"),
+            "agent-fix",
+            "--dry-run",
+            "--apps",
+            "beta,alpha",
+            "--batch-size",
+            "2",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["apps"] == ["beta", "alpha"]
+    assert payload["batch_size"] == 2
+    assert set(payload["goals"]) == {"beta", "alpha"}

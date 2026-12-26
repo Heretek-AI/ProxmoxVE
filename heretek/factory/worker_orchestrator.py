@@ -297,11 +297,15 @@ def _transport_bundle_to_shard(bundle: str, branch: str, stamp: str, lane: str) 
     rc, out = _run_cmd(["scp", "-q", bundle, f"{host}:{remote_bundle}"], timeout=600)
     if rc != 0:
         return rc, out
+    remote_refspec = shlex.quote(f"HEAD:refs/candidates/{stamp}")
+    # Always remove the shard-side bundle after the fetch: repeated 70MB
+    # replicas exhausted the shard /tmp tmpfs and silently broke transport.
     return _run_cmd(
         [
             "ssh", "-o", "BatchMode=yes", host,
-            f"git -C /srv/factory/repo fetch -q {shlex.quote(remote_bundle)} "
-            f"HEAD:refs/candidates/{shlex.quote(stamp)}",
+            f"f={shlex.quote(remote_bundle)}; "
+            "git -C /srv/factory/repo fetch -q \"$f\" "
+            f"{remote_refspec}; rc=$?; rm -f \"$f\"; exit $rc",
         ],
         timeout=600,
     )
@@ -645,6 +649,42 @@ def _fetch_log_excerpt(app: str, base_sha: str, lane: str) -> str:
         ["ssh", "-o", "BatchMode=yes", host, cmd],
         timeout=120,
     )
+    if rc != 0 or not out:
+        return ""
+    return extract_failure_excerpt(out)
+
+
+def _fix_log_lookup_targets(
+    entry: dict[str, Any], base_sha: str, lane: str
+) -> list[tuple[str, str]]:
+    """Ordered (sha, lane) candidates for the previous failure log excerpt.
+
+    The manifest entry records the exact commit that was last gated for the
+    app; the new candidate base is usually a later main SHA, so look up the
+    manifest SHA first and fall back to the requested base/lane.
+    """
+    targets: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw_sha, raw_lane in (
+        (entry.get("commit_sha"), entry.get("lane") or lane),
+        (base_sha, lane),
+    ):
+        sha = str(raw_sha or "").strip()
+        ln = "slow" if str(raw_lane or "").strip() == "slow" else "fast"
+        if re.fullmatch(r"[0-9a-f]{40}", sha) and (sha, ln) not in seen:
+            seen.add((sha, ln))
+            targets.append((sha, ln))
+    return targets
+
+
+def _fetch_latest_log_excerpt(app: str, lane: str) -> str:
+    """Fallback: newest saved result log for ``app`` on the lane shard."""
+    host = SHARD_HOSTS.get(lane, SHARD_HOSTS["fast"])
+    cmd = (
+        f"f=$(ls -t /srv/factory/results/*/{app}-slot*.log 2>/dev/null | head -n1); "
+        '[ -n "$f" ] && head -c 1000000 "$f"'
+    )
+    rc, out = _run_cmd(["ssh", "-o", "BatchMode=yes", host, cmd], timeout=120)
     if rc != 0 or not out:
         return ""
     return extract_failure_excerpt(out)
@@ -1323,55 +1363,104 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
     )
     async def agent_fix_task(input: AgentFixInput, ctx: Context) -> AgentFixResult:
         manifest = load_manifest()
-        entry = manifest.get("apps", {}).get(input.app, {})
-        classification = input.classification or str(entry.get("status") or "FAIL_OTHER")
-        report = initial_report(input.app, "agent_fix", input.commit_sha)
-        report["classification"] = classification
-        if entry.get("scope") != "heretek-exclusive":
-            report["status"] = "FAIL_OTHER"
-            report["error"] = "app is not heretek-exclusive in manifest; agent_fix refuses it"
-            report["report_path"] = _write_report(report, "agent_fix")
-            return AgentFixResult(
-                app=input.app, commit_sha=input.commit_sha, status="FAIL_OTHER",
-                classification="FAIL_OTHER", attempts=report["attempts"],
-                report_path=report["report_path"], error=report["error"],
-            )
-        if await _active_run_for(
-            input.app, exclude_run_id=getattr(ctx, "workflow_run_id", None)
-        ):
-            report["status"] = "FAIL_OTHER"
-            report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
-            report["report_path"] = _write_report(report, "agent_fix")
-            return AgentFixResult(
-                app=input.app, commit_sha=input.commit_sha, status="FAIL_OTHER",
-                classification="FAIL_OTHER", attempts=report["attempts"],
-                report_path=report["report_path"], error=report["error"],
-            )
-        excerpt = await asyncio.to_thread(_fetch_log_excerpt, input.app, input.commit_sha, input.lane)
-        base_goal = build_fix_goal(input.app, classification, excerpt)
-        fix_slot_pool: asyncio.Queue[int] = asyncio.Queue()
-        fix_slot_pool.put_nowait(1 if input.lane == "fast" else 7)
+        entries = manifest.get("apps", {})
 
-        async def attempt_fn(attempt_no: int) -> dict[str, Any]:
-            goal = base_goal
-            if report["attempts"]:
-                prev = report["attempts"][-1]
-                goal = await asyncio.to_thread(
-                    _goal_with_feedback, base_goal,
-                    attempt_result=prev, app=input.app, lane=input.lane,
+        def _new_fix_slot_pool(lane: str) -> asyncio.Queue[int]:
+            pool: asyncio.Queue[int] = asyncio.Queue()
+            for slot_no in (range(1, 7) if lane == "fast" else (7, 8)):
+                pool.put_nowait(slot_no)
+            return pool
+
+        async def _fix_one(app: str, *, classification_override: str) -> dict[str, Any]:
+            entry = entries.get(app, {})
+            classification = classification_override or str(entry.get("status") or "FAIL_OTHER")
+            report = initial_report(app, "agent_fix", input.commit_sha)
+            report["classification"] = classification
+            if entry.get("scope") != "heretek-exclusive":
+                report["status"] = "FAIL_OTHER"
+                report["error"] = "app is not heretek-exclusive in manifest; agent_fix refuses it"
+                report["report_path"] = _write_report(report, "agent_fix")
+                return report
+            if await _active_run_for(app, exclude_run_id=getattr(ctx, "workflow_run_id", None)):
+                report["status"] = "FAIL_OTHER"
+                report["error"] = (
+                    "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
                 )
-            return await _attempt_fix(
-                app=input.app, kind="agent_fix", base_sha=input.commit_sha,
-                lane=input.lane, goal=goal, attempt_no=attempt_no, manifest=manifest,
-                slot_pool=fix_slot_pool,
+                report["report_path"] = _write_report(report, "agent_fix")
+                return report
+            excerpt = ""
+            for sha, ln in await asyncio.to_thread(
+                _fix_log_lookup_targets, entry, input.commit_sha, input.lane
+            ):
+                excerpt = await asyncio.to_thread(_fetch_log_excerpt, app, sha, ln)
+                if excerpt:
+                    break
+            if not excerpt:
+                excerpt = await asyncio.to_thread(_fetch_latest_log_excerpt, app, input.lane)
+            base_goal = build_fix_goal(app, classification, excerpt)
+
+            async def attempt_fn(attempt_no: int) -> dict[str, Any]:
+                goal = base_goal
+                if report["attempts"]:
+                    prev = report["attempts"][-1]
+                    goal = await asyncio.to_thread(
+                        _goal_with_feedback, base_goal,
+                        attempt_result=prev, app=app, lane=input.lane,
+                    )
+                return await _attempt_fix(
+                    app=app, kind="agent_fix", base_sha=input.commit_sha,
+                    lane=input.lane, goal=goal, attempt_no=attempt_no, manifest=manifest,
+                    slot_pool=shared_slot_pool,
+                )
+
+            await run_with_retries_async(
+                report, attempt_fn, max_retries=input.max_retries, fail_status=classification
+            )
+            report["report_path"] = _write_report(report, "agent_fix")
+            return report
+
+        shared_slot_pool = _new_fix_slot_pool(input.lane)
+
+        requested_apps = _dedupe(list(getattr(input, "apps", None) or []))
+        is_batch = bool(requested_apps)
+        if is_batch:
+            semaphore = asyncio.Semaphore(max(1, int(getattr(input, "batch_size", 3) or 3)))
+
+            async def _one_batch(app: str) -> dict[str, Any]:
+                async with semaphore:
+                    return await _fix_one(app, classification_override="")
+
+            results = await asyncio.gather(*(_one_batch(app) for app in requested_apps))
+            passed = sum(1 for r in results if r.get("status") == "PASS")
+            LOG.info(
+                "agent_fix batch commit=%s total=%s passed=%s failed=%s",
+                input.commit_sha, len(results), passed, len(results) - passed,
+            )
+            return AgentFixResult(
+                app="",
+                commit_sha=input.commit_sha,
+                status="PASS" if passed == len(results) and results else "FAIL",
+                classification="BATCH",
+                total=len(results),
+                passed=passed,
+                failed=len(results) - passed,
+                results=results,
             )
 
-        await run_with_retries_async(
-            report, attempt_fn, max_retries=input.max_retries, fail_status=classification
-        )
-        report["report_path"] = _write_report(report, "agent_fix")
+        single_app = input.app
+        if not single_app:
+            report = initial_report("", "agent_fix", input.commit_sha)
+            report["status"] = "FAIL_OTHER"
+            report["error"] = "agent_fix requires app or apps"
+            report["report_path"] = _write_report(report, "agent_fix")
+            return AgentFixResult(
+                app="", commit_sha=input.commit_sha, status="FAIL_OTHER",
+                classification="FAIL_OTHER", attempts=[],
+                report_path=report["report_path"], error=report["error"],
+            )
+        report = await _fix_one(single_app, classification_override=input.classification)
         return AgentFixResult(
-            app=input.app,
+            app=single_app,
             commit_sha=input.commit_sha,
             candidate_sha=report.get("candidate_sha"),
             status=str(report["status"]),
@@ -1379,7 +1468,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
             attempts=report["attempts"],
             pr=report.get("pr"),
             pr_blocker=report.get("pr_blocker"),
-            report_path=report["report_path"],
+            report_path=report.get("report_path"),
             error=report.get("error"),
         )
 
@@ -1875,8 +1964,26 @@ async def trigger_detap(args: argparse.Namespace) -> int:
 
 
 async def trigger_agent_fix(args: argparse.Namespace) -> int:
+    apps = _dedupe([p for p in (args.apps or "").split(",") if p.strip()]) if getattr(args, "apps", None) else []
+    app = getattr(args, "app", "") or ""
+    if apps and app:
+        raise SystemExit("pass either --app or --apps, not both")
+    if not apps and not app:
+        raise SystemExit("--app or --apps is required")
     if args.dry_run:
-        print(build_fix_goal(args.app, args.classification or "FAIL_OTHER", "(dry-run: log excerpt fetched from shard at run time)"))
+        if apps:
+            print(json.dumps({
+                "apps": apps,
+                "batch_size": args.batch_size,
+                "max_retries": args.max_retries,
+                "lane": args.lane,
+                "goals": {
+                    a: build_fix_goal(a, "", "(dry-run: log excerpt fetched from shard at run time)")
+                    for a in apps
+                },
+            }, indent=2, sort_keys=True))
+            return 0
+        print(build_fix_goal(app, args.classification or "FAIL_OTHER", "(dry-run: log excerpt fetched from shard at run time)"))
         return 0
     if not args.commit:
         raise SystemExit("--commit is required unless --dry-run")
@@ -1885,8 +1992,13 @@ async def trigger_agent_fix(args: argparse.Namespace) -> int:
     hatchet = Hatchet()
     _matrix, _child, _detap, agent_fix, _issue_wf, _poll_wf = build_workflows(hatchet)
     request = AgentFixInput(
-        app=args.app, commit_sha=args.commit, classification=args.classification,
-        max_retries=args.max_retries, lane=args.lane,
+        app=app,
+        apps=apps,
+        commit_sha=args.commit,
+        classification="" if apps else args.classification,
+        max_retries=args.max_retries,
+        lane=args.lane,
+        batch_size=args.batch_size,
     )
     result, run_id = await agent_fix.aio_run(request, return_workflow_run_id=True)
     output: Any = result
@@ -2037,10 +2149,12 @@ def main(argv: list[str] | None = None) -> int:
     det.add_argument("--dry-run", action="store_true", help="Print selected apps/goals and exit")
     det.add_argument("--result-file", help="Write full JSON result to this path")
 
-    fix = sub.add_parser("agent-fix", help="Trigger agent_fix (R5) for one app or print its goal with --dry-run")
+    fix = sub.add_parser("agent-fix", help="Trigger agent_fix (R5) for one app or a batch")
     fix.add_argument("--commit", required=False, help="Exact 40-hex base commit SHA")
-    fix.add_argument("--app", required=True, help="Heretek-exclusive app slug")
-    fix.add_argument("--classification", default="", help="FAIL_* classification from STATUS.md")
+    fix.add_argument("--app", help="Heretek-exclusive app slug (single-app mode)")
+    fix.add_argument("--apps", help="Comma-separated app slugs (batch mode)")
+    fix.add_argument("--batch-size", type=int, default=3, help="Concurrent apps in batch mode")
+    fix.add_argument("--classification", default="", help="FAIL_* classification from STATUS.md (single-app mode)")
     fix.add_argument("--max-retries", type=int, default=1)
     fix.add_argument("--lane", choices=["fast", "slow"], default="fast")
     fix.add_argument("--dry-run", action="store_true", help="Print the dispatch goal and exit")

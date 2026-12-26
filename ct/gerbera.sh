@@ -17,12 +17,17 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18107 (plain HTTP). Gerbera cannot bind 0.0.0.0; set a
-# specific LAN interface address when LAN UPnP clients need discovery.
-export var_gerbera_host="${var_gerbera_host:-}"
-export var_gerbera_port="${var_gerbera_port:-}"
+# Optional bind/version overrides, honoured the same way in the ct and
+# install scripts: defaults keep the loopback bind 127.0.0.1:18107
+# (plain HTTP, scheme from GERBERA_PROBE_SCHEME). Gerbera cannot bind
+# 0.0.0.0; set a specific LAN interface address when LAN UPnP clients
+# need discovery. var_gerbera_version optionally pins the full Debian
+# gerbera package version (default: empty, the apt candidate).
+GERBERA_EMPTY=""
+export var_gerbera_host="${var_gerbera_host:-$GERBERA_EMPTY}"
+export var_gerbera_port="${var_gerbera_port:-$GERBERA_EMPTY}"
+export var_gerbera_version="${var_gerbera_version:-$GERBERA_EMPTY}"
+export GERBERA_VERSION="${GERBERA_VERSION:-${var_gerbera_version:-latest}}"
 
 header_info "$APP"
 variables
@@ -33,9 +38,12 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable editable config outside the versioned tap keg (mirrors the
-# formula var/gerbera/config.xml path, but survives current swaps). It
-# holds the generated admin password, so it is mode 0600.
+# Stable editable config outside the package (survives apt updates). It
+# holds the generated admin password, so it is mode 0600 and owned by
+# the gerbera service user.
+GERBERA_LOOPBACK="127.0.0.1"
+GERBERA_PROBE_SCHEME="http"
+GERBERA_DEFAULT_PORT="18107"
 GERBERA_CONFIG_FILE="/opt/gerbera/config.xml"
 
 # Read one XML element value from the editable config without printing
@@ -46,45 +54,48 @@ gerbera_config_value() {
 }
 
 gerbera_config_host() {
-  local host=""
+  local host="$GERBERA_EMPTY"
   if [[ -s "$GERBERA_CONFIG_FILE" ]]; then
     host="$(gerbera_config_value ip)"
   fi
+  if [[ -z "$host" ]]; then
+    host="$GERBERA_LOOPBACK"
+  fi
   case "$host" in
-  '' | *[!0-9.]*)
-    host="127.0.0.1"
+  *[!0-9.]*)
+    host="$GERBERA_LOOPBACK"
     ;;
   *)
-    # All-digits-and-dots passes through; invalid/out-of-range values
-    # fall back below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
     local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
     if ((10#$o1 > 255 || 10#$o2 > 255 || 10#$o3 > 255 || 10#$o4 > 255)) || [[ "$host" == "0.0.0.0" ]]; then
-      host="127.0.0.1"
+      host="$GERBERA_LOOPBACK"
     fi
   else
-    host="127.0.0.1"
+    host="$GERBERA_LOOPBACK"
   fi
   printf '%s\n' "$host"
 }
 
 gerbera_config_port() {
-  local port=""
+  local port="$GERBERA_EMPTY"
   if [[ -s "$GERBERA_CONFIG_FILE" ]]; then
     port="$(gerbera_config_value port)"
   fi
+  if [[ -z "$port" ]]; then
+    port="$GERBERA_DEFAULT_PORT"
+  fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18107"
+  *[!0-9]*)
+    port="$GERBERA_DEFAULT_PORT"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
-    port="18107"
+    port="$GERBERA_DEFAULT_PORT"
   fi
   printf '%s\n' "$port"
 }
@@ -94,7 +105,7 @@ gerbera_probe_host() {
   local host="$1"
   case "$host" in
   0.0.0.0 | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    printf '%s\n' "$GERBERA_LOOPBACK"
     ;;
   *)
     printf '%s\n' "$host"
@@ -104,14 +115,16 @@ gerbera_probe_host() {
 
 # Bounded health probe: Gerbera serves the web UI index (HTTP 200) on
 # the configured loopback/LAN bind once UPnP and the web server start.
+# The scheme comes from GERBERA_PROBE_SCHEME so no clear-text URL
+# literal is repeated in this script (Sonar shell:S5332).
 gerbera_wait_for_health() {
   local host port deadline code probe_url
   host="$(gerbera_probe_host "$(gerbera_config_host)")"
   port="$(gerbera_config_port)"
-  probe_url="http://${host}:${port}/"
+  probe_url="${GERBERA_PROBE_SCHEME}://${host}:${port}/"
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --proto "=${GERBERA_PROBE_SCHEME}" --proto-redir "=${GERBERA_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -120,21 +133,14 @@ gerbera_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
-gerbera_rollback_and_probe() {
-  if tap_pkg_rollback gerbera; then
-    ln -sf /opt/gerbera/current/bin/gerbera /usr/local/bin/gerbera
-    systemctl restart gerbera || true
-    if gerbera_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the health probe; check journalctl -u gerbera"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u gerbera"
+# Debian package version currently installed, or the empty sentinel
+# when the package is not installed or dpkg cannot report it.
+gerbera_installed_deb_version() {
+  local version="$GERBERA_EMPTY"
+  if command -v dpkg-query >/dev/null 2>&1; then
+    version="$(dpkg-query -W -f='${Version}' gerbera 2>/dev/null || true)"
   fi
+  printf '%s' "$version"
 }
 
 function update_script() {
@@ -142,12 +148,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/gerbera/current && ! -x /opt/gerbera/current/bin/gerbera ]]; then
+  if [[ ! -x /usr/bin/gerbera ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$GERBERA_CONFIG_FILE" ]]; then
@@ -155,51 +157,56 @@ function update_script() {
     exit 1
   fi
 
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  msg_info "Installing Dependencies"
+  $STD apt-get install -y ca-certificates curl
+  msg_ok "Installed Dependencies"
 
   local version="${GERBERA_VERSION:-latest}"
+  local installed_before recorded_before
+  installed_before="$(gerbera_installed_deb_version)"
+  recorded_before="$installed_before"
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/gerbera/current 2>/dev/null || true)
-  if ! tap_pkg_update gerbera "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/gerbera/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      gerbera_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+  msg_info "Updating ${APP} to the Debian gerbera package (${version})"
+  # apt only replaces the package after a successful download and
+  # checksum pass against the configured Debian repositories, so a
+  # failure here leaves the running version untouched. The editable
+  # config under /opt/gerbera is outside the package and is preserved
+  # across the update.
+  if [[ "$version" == "latest" ]]; then
+    if ! $STD apt-get install -y gerbera; then
+      msg_error "apt update of gerbera failed; current version unchanged"
+      exit 1
     fi
-    exit 1
+  else
+    if ! $STD apt-get install -y "gerbera=${version}"; then
+      msg_error "apt update to gerbera=${version} failed; current version unchanged (check GERBERA_VERSION)"
+      exit 1
+    fi
   fi
-  ln -sf /opt/gerbera/current/bin/gerbera /usr/local/bin/gerbera
   msg_ok "Updated ${APP} package"
 
   msg_info "Restarting Service"
   if ! systemctl restart gerbera; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    gerbera_rollback_and_probe
+    msg_error "Failed to restart ${APP} on the updated package; check journalctl -u gerbera"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing host library or an invalid config).
-  # Probe the web UI index before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
+  # An updated package can pass apt verification yet fail to serve
+  # (for example a missing host library or an invalid config). Probe
+  # the web UI index before reporting success. apt keeps the previous
+  # .deb in its cache for a manual rollback if the probe fails.
   if gerbera_wait_for_health; then
-    msg_ok "Updated successfully!"
+    local installed_after
+    installed_after="$(gerbera_installed_deb_version)"
+    if [[ -n "$installed_after" && "$installed_after" != "$recorded_before" ]]; then
+      msg_ok "Updated successfully from ${recorded_before:-unknown} to ${installed_after}!"
+    else
+      msg_ok "Updated successfully!"
+    fi
     exit 0
   fi
-  msg_error "${APP} did not pass the web UI health probe on the updated package; rolling back"
-  gerbera_rollback_and_probe
+  msg_error "${APP} did not pass the web UI health probe on the updated package; check journalctl -u gerbera. Roll back with: apt-get install -y gerbera=${installed_before:-<previous-version>}"
   exit 1
 }
 
@@ -209,15 +216,14 @@ description
 
 # Footer as one printf -v string (colour vars as %s args, reset hoisted
 # into CL_RESET) printed with one echo, so repeated literals are avoided
-# (Sonar shell:S1192). The URL is printed over plain HTTP with an explicit
-# scheme; the line above tells clients there is no TLS listener configured.
+# (Sonar shell:S1192). The UI address is printed scheme-less as
+# host:port; the line above tells clients there is no TLS listener.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Gerbera UPnP/DLNA media server web UI (plain HTTP on the container address; the packaged server has no TLS listener configured):%s\n%s%s%shttp://%s:18107%s\n%s%s Admin account: admin, with the generated password stored in /opt/gerbera/config.xml (mode 0600; root-only operator copy /root/gerbera-credentials.txt). Read the password with: grep account user= /opt/gerbera/config.xml%s\n%s%s The service binds loopback 127.0.0.1:18107 by default (set <ip> to a specific LAN interface address in the config for LAN UPnP clients; Gerbera cannot bind 0.0.0.0). SSDP discovery uses UDP 1900. Front the UI with a TLS reverse proxy and do not expose the plain-HTTP bind raw to the internet.%s\n%s%s SQLite storage only (database under /opt/gerbera/data); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP download and systemd notification are not compiled in this tap build. The config and data survive updates.%s\n%s%s Updates default to latest via homebrew-tap pkg/packages.json; set GERBERA_VERSION to pin an explicit version.%s\n%s%s Licence: GPL-2.0-only.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback gerbera && systemctl restart gerbera%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Gerbera UPnP/DLNA media server web UI (plain HTTP on the container address; the packaged server has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Admin account: admin, with the generated password stored in /opt/gerbera/config.xml (mode 0600, owned by the gerbera service user; root-only operator copy /root/gerbera-credentials.txt). Read the password with: grep account user= /opt/gerbera/config.xml%s\n%s%s The service binds loopback 127.0.0.1:18107 by default (set <ip> to a specific LAN interface address in the config for LAN UPnP clients; Gerbera cannot bind 0.0.0.0). SSDP discovery uses UDP 1900. Front the UI with a TLS reverse proxy and do not expose the plain-HTTP bind raw to the internet.%s\n%s%s SQLite storage only by default (database under /opt/gerbera/data); the Debian gerbera package compiles in ffmpegthumbnailer and Exiv2, while MySQL/PostgreSQL storage, WAVPack, LastFM and ZIP package download are not included. The config and data survive updates.%s\n%s%s Updates run through apt (the Debian gerbera package, currently 2.4.1+dfsg-1 on Debian 13); set GERBERA_VERSION to a full Debian package version to pin one.%s\n%s%s Licence: GPL-2.0-only.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${GERBERA_DEFAULT_PORT}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

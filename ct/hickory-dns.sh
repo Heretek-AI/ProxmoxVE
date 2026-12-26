@@ -10,22 +10,24 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 APP="Hickory DNS"
 var_tags="${var_tags:-network;dns;resolver}"
 var_cpu="${var_cpu:-1}"
-var_ram="${var_ram:-512}"
-var_disk="${var_disk:-4}"
+var_ram="${var_ram:-1024}"
+var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional IPv4 bind/port overrides, honoured the same way in the ct and
-# install scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18053 (plain DNS over UDP and TCP).
+# install scripts: empty keeps the loopback bind 127.0.0.1:18053 (plain
+# DNS over UDP and TCP).
 export var_hickory_dns_host="${var_hickory_dns_host:-}"
 export var_hickory_dns_port="${var_hickory_dns_port:-}"
+# Optional pinned upstream release for the native build/update (empty
+# keeps the installer's pinned default; "latest" resolves the newest
+# official GitHub release tag).
+export var_hickory_dns_version="${var_hickory_dns_version:-}"
 
-# Pinned immutable homebrew-tap release (formula pruned in M4; release retained for smoke baseline).
-TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-0.26.4_1}"
-HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4_1}"
+HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4}"
 header_info "$APP"
 variables
 # Guarantee the slug matches install/hickory-dns-install.sh regardless of
@@ -36,21 +38,23 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable editable config outside the versioned tap keg (mirrors the
-# formula etc/hickory-dns/named.toml, but survives 'current' swaps). The
-# service args match the formula: -c config -z zone/state directory.
+# Stable editable config and zone/state directory outside any build
+# staging area. The service args match upstream: -c config -z zone dir.
 HICKORY_DNS_CONFIG_FILE="/opt/hickory-dns/etc/hickory-dns/named.toml"
 HICKORY_DNS_VAR_DIR="/opt/hickory-dns/var/hickory-dns"
 HICKORY_DNS_SERVICE_FILE="/etc/systemd/system/hickory-dns.service"
+HICKORY_BIN="/usr/local/bin/hickory-dns"
+HICKORY_UPDATER="/usr/local/bin/hickory-dns-update"
+HICKORY_VERSION_FILE="/opt/hickory-dns/VERSION"
 
 # The unprivileged account the service runs as, resolved from the target
-# instead of assumed: Debian ships user 'nobody' in group 'nogroup' (there
-# is no 'nobody' group), while other distros use a 'nobody' group. Fall
-# Only a group that actually resolves on the target is accepted; there
-# is no primary-group fallback, which could silently pick an unrelated
-# group sharing the user's GID. Kept in sync with
-# install/hickory-dns-install.sh so updates can heal containers installed
-# before the unit carried User=/Group=.
+# instead of assumed: Debian ships user 'nobody' in group 'nogroup'
+# (there is no 'nobody' group), while other distros use a 'nobody'
+# group. Only a group that actually resolves on the target is accepted;
+# there is no primary-group fallback, which could silently pick an
+# unrelated group sharing the user's GID. Kept in sync with
+# install/hickory-dns-install.sh so updates can heal containers
+# installed before the unit carried User=/Group=.
 hickory_dns_service_user() {
   if getent passwd nobody >/dev/null 2>&1; then
     printf '%s\n' "nobody"
@@ -75,29 +79,30 @@ hickory_dns_service_group() {
 # "<user> <group>" on stdout; returns nonzero when neither resolves, so
 # callers fail closed instead of writing a unit systemd cannot start.
 hickory_dns_resolve_service_account() {
-  local user="" group=""
+  local user group
   user="$(hickory_dns_service_user)" || return 1
-  group="$(hickory_dns_service_group "$user")" || return 1
-  if [[ -z "$user" || -z "$group" ]]; then
+  group="$(hickory_dns_service_group)" || return 1
+  if [[ -z "${user:-}" || -z "${group:-}" ]]; then
     return 1
   fi
   printf '%s %s\n' "$user" "$group"
 }
 
-# Give the runtime account ownership of the config, its parent directory,
-# and the var tree so it can read its config and write zone/state files
-# while modes stay restrictive (0600/0700): ownership, not widened modes.
+# Give the runtime account ownership of the config, its parent
+# directory, and the var tree so it can read its config and write
+# zone/state files while modes stay restrictive (0600/0700):
+# ownership, not widened modes.
 hickory_dns_apply_service_ownership() {
   local user="$1" group="$2"
   chown "$user:$group" "$HICKORY_DNS_CONFIG_FILE" "$(dirname "$HICKORY_DNS_CONFIG_FILE")" || return 1
   chown -R "$user:$group" "$HICKORY_DNS_VAR_DIR" || return 1
 }
 
-# (Re)write the systemd unit to run as the resolved unprivileged account.
-# Running via systemd User=/Group= means the process never starts as root,
-# so the binary's own root-only privilege drop (which defaults to group
-# 'nobody' and fails on Debian) is skipped. Arguments are the resolved
-# user and group.
+# (Re)write the systemd unit to run as the resolved unprivileged
+# account. Running via systemd User=/Group= means the process never
+# starts as root, so the binary's own root-only privilege drop
+# (which defaults to group 'nobody' and fails on Debian) is skipped.
+# Arguments are the resolved user and group.
 hickory_dns_write_service_unit() {
   local user="$1" group="$2"
   cat <<EOF >"$HICKORY_DNS_SERVICE_FILE"
@@ -110,7 +115,7 @@ Wants=network-online.target
 Type=simple
 User=$user
 Group=$group
-ExecStart=/usr/local/bin/hickory-dns -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
+ExecStart=${HICKORY_BIN} -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
 WorkingDirectory=${HICKORY_DNS_VAR_DIR}
 Restart=on-failure
 RestartSec=5
@@ -121,13 +126,14 @@ WantedBy=multi-user.target
 EOF
 }
 
-# Heal an existing install: resolve the service account, fix ownership,
-# rewrite the unit with User=/Group=, and reload systemd. The editable
-# config itself is never touched beyond ownership, so operator listeners,
-# forwarders, and zones are preserved verbatim. Returns nonzero when the
-# account cannot be resolved or ownership cannot be applied.
+# Heal an existing install: resolve the service account, fix
+# ownership, rewrite the unit with User=/Group=, and reload systemd.
+# The editable config itself is never touched beyond ownership, so
+# operator listeners, forwarders, and zones are preserved verbatim.
+# Returns nonzero when the account cannot be resolved or ownership
+# cannot be applied.
 hickory_dns_heal_service_account() {
-  local service_account="" service_user="" service_group=""
+  local service_account service_user service_group
   service_account="$(hickory_dns_resolve_service_account)" || return 1
   service_user="${service_account%% *}"
   service_group="${service_account##* }"
@@ -138,81 +144,74 @@ hickory_dns_heal_service_account() {
   return 0
 }
 
-# First listen_addrs_ipv4 entry from the editable config, falling back to
-# the tap formula loopback bind 127.0.0.1 when unset or malformed.
+# First listen_addrs_ipv4 entry from the editable config, falling
+# back to the loopback bind 127.0.0.1 when unset or malformed.
 hickory_dns_config_host() {
-  local host=""
+  local host octet
+  local -a octets
   if [[ -s "$HICKORY_DNS_CONFIG_FILE" ]]; then
     host="$(sed -n 's/^[[:space:]]*listen_addrs_ipv4[[:space:]]*=[[:space:]]*\[[[:space:]]*"\([0-9.]*\)".*/\1/p' "$HICKORY_DNS_CONFIG_FILE" 2>/dev/null | head -n 1)"
   fi
-  case "$host" in
-  '' | *[!0-9.]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Dotted-quad IPv4 check; malformed values fall back to loopback.
-    if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-      local octet
-      for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
-        if ((10#$octet > 255)); then
-          host="127.0.0.1"
-          break
-        fi
-      done
-    else
-      host="127.0.0.1"
-    fi
-    ;;
-  esac
-  printf '%s\n' "$host"
+  if [[ -z "${host:-}" || ! "${host}" =~ ^[0-9.]+$ ]]; then
+    printf '%s\n' "127.0.0.1"
+    return 0
+  fi
+  # Dotted-quad IPv4 check; malformed values fall back to loopback.
+  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    octets=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")
+    for octet in "${octets[@]}"; do
+      if ((10#$octet > 255)); then
+        printf '%s\n' "127.0.0.1"
+        return 0
+      fi
+    done
+    printf '%s\n' "$host"
+    return 0
+  fi
+  printf '%s\n' "127.0.0.1"
 }
 
 hickory_dns_config_port() {
-  local port=""
+  local port
   if [[ -s "$HICKORY_DNS_CONFIG_FILE" ]]; then
     port="$(sed -n 's/^[[:space:]]*listen_port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HICKORY_DNS_CONFIG_FILE" 2>/dev/null | head -n 1)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="18053"
-    ;;
-  *)
-    # Bound the digit count before Bash arithmetic conversion: an
-    # overlong decimal such as 18446744073709551669 wraps modulo 2^64
-    # to 53 and would otherwise pass the range check.
-    if ((${#port} > 5)); then
-      port="18053"
-    else
-      port=$((10#$port))
-      if ((port < 1 || port > 65535)); then
-        port="18053"
-      fi
-    fi
-    ;;
-  esac
+  if [[ -z "${port:-}" || ! "$port" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "18053"
+    return 0
+  fi
+  # Bound the digit count before Bash arithmetic conversion: an
+  # overlong decimal such as 18446744073709551669 wraps modulo 2^64
+  # to 53 and would otherwise pass the range check.
+  if ((${#port} > 5)); then
+    printf '%s\n' "18053"
+    return 0
+  fi
+  port=$((10#$port))
+  if ((port < 1 || port > 65535)); then
+    printf '%s\n' "18053"
+    return 0
+  fi
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: the wildcard bind 0.0.0.0 is probed
-# over loopback; explicit loopback and specific LAN binds are probed at
-# the configured address.
+# Probe host for a configured bind: the wildcard bind 0.0.0.0 is
+# probed over loopback; explicit loopback and specific LAN binds are
+# probed at the configured address.
 hickory_dns_probe_host() {
   local host="$1"
-  case "$host" in
-  0.0.0.0)
+  if [[ "$host" == "0.0.0.0" ]]; then
     printf '%s\n' "127.0.0.1"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
-  esac
+    return 0
+  fi
+  printf '%s\n' "$host"
 }
 
-# One bounded DNS liveness probe: send a root NS query over UDP and accept
-# any well-formed reply for that transaction (including SERVFAIL when the
-# upstream forwarder is unreachable), which proves hickory-dns is serving
-# on the configured bind. The script exits nonzero on timeout or a bad or
-# missing response.
+# One bounded DNS liveness probe: send a root NS query over UDP and
+# accept any well-formed reply for that transaction (including
+# SERVFAIL when the upstream forwarder is unreachable), which proves
+# hickory-dns is serving on the configured bind. Exits nonzero on
+# timeout or a bad or missing response.
 hickory_dns_dns_once() {
   local host="$1" port="$2"
   python3 - "$host" "$port" >/dev/null 2>&1 <<'PY'
@@ -251,73 +250,44 @@ hickory_dns_wait_for_dns() {
   return 1
 }
 
-# Roll the tap package back, relink the binary, restart the previous
-# version, and probe it. Used when an update fails after the current swap
-# (configuration validation, restart, or probe failure). The optional
-# pre-attempt current target guards a same-version update that failed after
-# activation: current did not change, so rolling back to the older
-# .previous keg would not restore the version active before this attempt.
-hickory_dns_rollback_and_probe() {
-  local current_before="${1:-}" current_now=""
-  if [[ -n "$current_before" ]]; then
-    current_now=$(readlink /opt/hickory-dns/current 2>/dev/null || true)
-    if [[ "$current_now" == "$current_before" ]]; then
-      msg_error "The update attempt did not change the active ${APP} version; nothing to roll back"
-      return 0
-    fi
-  fi
-  if tap_pkg_rollback hickory-dns; then
-    ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
-    # Re-apply the healed unit/ownership so the rolled-back version runs
-    # as the unprivileged account instead of the pre-fix root unit. A heal
-    # failure here is a hard failure: restarting the old root unit would
-    # only re-enter the crash loop.
-    if ! hickory_dns_heal_service_account; then
-      msg_error "Rollback failed to restore the unprivileged service account (user nobody / group nogroup); check journalctl -u hickory-dns"
-      return 1
-    fi
-    systemctl restart hickory-dns || true
-    if hickory_dns_wait_for_dns; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the DNS probe; check journalctl -u hickory-dns"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u hickory-dns"
-  fi
-}
-
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/hickory-dns/current && ! -x /opt/hickory-dns/current/bin/hickory-dns ]]; then
+  if [[ ! -x "$HICKORY_BIN" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$HICKORY_DNS_CONFIG_FILE" ]]; then
     msg_error "Hickory DNS config ${HICKORY_DNS_CONFIG_FILE} not found; reinstall ${APP}."
     exit 1
   fi
+  if [[ ! -x "$HICKORY_UPDATER" ]]; then
+    msg_error "Hickory DNS updater ${HICKORY_UPDATER} not found; reinstall ${APP}."
+    exit 1
+  fi
 
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  local requested="${var_hickory_dns_version:-latest}"
+  if [[ -z "${requested}" ]]; then
+    requested="latest"
+  fi
 
-  local version="${HICKORY_DNS_VERSION:-0.26.4_1}"
+  local version="${HICKORY_DNS_VERSION:-0.26.4}"
+  if [[ "${requested}" == "latest" ]]; then
+    version="latest"
+  else
+    version="${requested#v}"
+  fi
 
-  # Heal installs made before the unit carried User=/Group= before touching
-  # the tap package: a root-started service makes the binary look up group
-  # 'nobody', which does not exist on Debian (it is 'nogroup'), so it
-  # crash-loops. Rewriting the unit and ownership here fixes the running
-  # service without touching the config contents (operator listeners,
-  # forwarders, and zones are preserved). Healing first also means a heal
-  # failure aborts before any tap swap, so there is nothing to roll back
-  # and no same-version no-op rollback can mask it.
+  # Heal installs made before the unit carried User=/Group= before
+  # touching the binary: a root-started service makes the binary
+  # look up group 'nobody', which does not exist on Debian (it is
+  # 'nogroup'), so it crash-loops. Rewriting the unit and ownership
+  # here fixes the running service without touching the config
+  # contents (operator listeners, forwarders, and zones are
+  # preserved). Healing first also means a heal failure aborts
+  # before any binary swap, so there is nothing to roll back.
   msg_info "Ensuring the service runs as an unprivileged account"
   if ! hickory_dns_heal_service_account; then
     msg_error "Could not resolve or apply the unprivileged service account (user nobody / group nogroup); refusing to run ${APP} as root. Update aborted before any package change; check journalctl -u hickory-dns"
@@ -325,59 +295,32 @@ function update_script() {
   fi
   msg_ok "Service account ensured"
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/hickory-dns/current 2>/dev/null || true)
-  if ! tap_pkg_update hickory-dns "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/hickory-dns/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      hickory_dns_rollback_and_probe "$current_before"
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  # The updater rebuilds the requested official upstream release
+  # off to the side (tagged source tarball over HTTPS, crates.io
+  # fallback), proves the staged binary runs and validates the
+  # existing config, and only then swaps it in, restarts the
+  # service, and gates on the bounded DNS probe. A failed restart
+  # or probe restores the previous binary and re-probes it. The
+  # operator config is never touched.
+  msg_info "Updating ${APP} from the official upstream release"
+  if ! $STD "$HICKORY_UPDATER" "$version" </dev/null; then
+    msg_error "${APP} update to ${version} failed; the previous version was left running (see above) or restored by the updater rollback. Check journalctl -u hickory-dns"
     exit 1
   fi
-  if ! /opt/hickory-dns/current/bin/hickory-dns --version >/dev/null 2>&1; then
-    msg_error "Updated ${APP} binary failed its --version execution probe on this host; rolling back"
-    hickory_dns_rollback_and_probe "$current_before"
-    exit 1
-  fi
-  ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
   msg_ok "Updated ${APP} package"
-
-  msg_info "Validating configuration against the updated binary"
-  if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then
-    msg_error "Configuration validation failed on the updated package; rolling back"
-    hickory_dns_rollback_and_probe "$current_before"
-    exit 1
-  fi
-  msg_ok "Configuration validated"
 
   msg_info "Restarting Service"
   if ! systemctl restart hickory-dns; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    hickory_dns_rollback_and_probe "$current_before"
+    msg_error "Failed to restart ${APP} after the update; check journalctl -u hickory-dns"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to serve
-  # (for example a broken resolver runtime). Probe the configured bind
-  # with a bounded DNS query before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
   if hickory_dns_wait_for_dns; then
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the DNS probe on the updated package; rolling back"
-  hickory_dns_rollback_and_probe "$current_before"
+  msg_error "${APP} did not pass the DNS probe after the update; check journalctl -u hickory-dns"
   exit 1
 }
 
@@ -385,11 +328,13 @@ start
 build_container
 description
 
+BIND_HOST="$(hickory_dns_config_host)"
+BIND_PORT="$(hickory_dns_config_port)"
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Hickory DNS server (plain DNS over UDP and TCP on its bind/port inside the container; no DoT/DoH listener is configured):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}Default endpoint: 127.0.0.1:18053${CL}"
-echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18053 by default (the tap formula service bind; upstream defaults to 0.0.0.0:53). Config: /opt/hickory-dns/etc/hickory-dns/named.toml (mode 0600), seeded once from the packaged sample and preserved across updates; it forwards to 8.8.8.8 over UDP and TCP. Edit listeners/forwarders/zones and restart: systemctl restart hickory-dns${CL}"
+echo -e "${INFO}${YW} Hickory DNS server (plain DNS over UDP and TCP on its bind/port inside the container; no TLS listener is configured):${CL}"
+printf '%s%s%sDefault endpoint: %s:%s%s\n' "${TAB}" "${GATEWAY}" "${BGN}" "${BIND_HOST}" "${BIND_PORT}" "${CL}"
+echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18053 by default (upstream defaults to 0.0.0.0:53). Config: /opt/hickory-dns/etc/hickory-dns/named.toml (mode 0600), seeded once from the builtin template and preserved across updates; it forwards to 8.8.8.8 over UDP and TCP. Edit listeners/forwarders/zones and restart: systemctl restart hickory-dns${CL}"
 echo -e "${INFO}${YW} Zone/state files live in /opt/hickory-dns/var/hickory-dns; the service runs with -c /opt/hickory-dns/etc/hickory-dns/named.toml -z /opt/hickory-dns/var/hickory-dns.${CL}"
-echo -e "${INFO}${YW} The binary is built from the pinned upstream v0.26.4 source tarball by Heretek-AI/homebrew-tap (upstream publishes no binary release assets) and installed from the tap standalone package without Linuxbrew.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback hickory-dns && systemctl restart hickory-dns${CL}"
+echo -e "${INFO}${YW} The binary is built natively inside the container from the official upstream release (tagged source tarball, crates.io fallback); upstream publishes no Linux binary assets.${CL}"
+echo -e "${INFO}${YW} Updates rebuild the requested upstream release off to the side and roll back to the previous binary if validation, restart, or the DNS probe fails.${CL}"

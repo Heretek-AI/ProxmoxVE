@@ -483,18 +483,18 @@
     },
     "brave-sync-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "883f6c90a5b502dcd12c1b6107fc9d3c910c34f8",
       "ct_script": "ct/brave-sync-server.sh",
       "frontend_json": "frontend/public/json/brave-sync-server.json",
       "install_script": "install/brave-sync-server-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_BUILD",
+      "tested_at": "2026-12-26T04:49:21Z",
+      "uses_homebrew_tap": false
     },
     "browserless": {
       "classification": "heretek-exclusive",
@@ -798,18 +798,18 @@
     },
     "crawlab": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "d192ed5685b5fc1afca56713791959f046eb1512",
       "ct_script": "ct/crawlab.sh",
       "frontend_json": "frontend/public/json/crawlab.json",
       "install_script": "install/crawlab-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:46:23Z",
+      "uses_homebrew_tap": false
     },
     "cron-job": {
       "classification": "heretek-exclusive",
@@ -843,18 +843,18 @@
     },
     "crucible": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "bc5d5c6e80917bd4a700983926ab143af521b873",
       "ct_script": "ct/crucible.sh",
       "frontend_json": "frontend/public/json/crucible.json",
       "install_script": "install/crucible-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:38:28Z",
+      "uses_homebrew_tap": false
     },
     "ctrlpanel": {
       "classification": "heretek-exclusive",
@@ -1234,18 +1234,18 @@
     },
     "enshrouded": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "ca0f1643c881b8c976dcbe4dc9eca256ddf6bddc",
       "ct_script": "ct/enshrouded.sh",
       "frontend_json": "frontend/public/json/enshrouded.json",
       "install_script": "install/enshrouded-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T04:51:19Z",
+      "uses_homebrew_tap": false
     },
     "ente-io": {
       "classification": "heretek-exclusive",
@@ -1309,18 +1309,18 @@
     },
     "ever-gauzy": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "1f1dc2644f040bea4ff1fe4665eeece7797bc07f",
       "ct_script": "ct/ever-gauzy.sh",
       "frontend_json": "frontend/public/json/ever-gauzy.json",
       "install_script": "install/ever-gauzy-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T04:52:26Z",
+      "uses_homebrew_tap": false
     },
     "every-gauzy": {
       "classification": "heretek-exclusive",
@@ -1519,18 +1519,18 @@
     },
     "fog-project": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "32bb9523cfabd7ecf6affb24dea9db69e6868e8a",
       "ct_script": "ct/fog-project.sh",
       "frontend_json": "frontend/public/json/fog-project.json",
       "install_script": "install/fog-project-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:56:06Z",
+      "uses_homebrew_tap": false
     },
     "fossbilling": {
       "classification": "heretek-exclusive",
@@ -1729,18 +1729,18 @@
     },
     "gerbera": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "7951299aec90776222b5fe7896d59fedeebc194a",
       "ct_script": "ct/gerbera.sh",
       "frontend_json": "frontend/public/json/gerbera.json",
       "install_script": "install/gerbera-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:04:46Z",
+      "uses_homebrew_tap": false
     },
     "get-iplayer": {
       "classification": "heretek-exclusive",
@@ -1909,18 +1909,18 @@
     },
     "gufo": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "e68e34e149cea413aeb1424df910ef64043de62d",
       "ct_script": "ct/gufo.sh",
       "frontend_json": "frontend/public/json/gufo.json",
       "install_script": "install/gufo-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_STDIN",
+      "tested_at": "2026-12-26T05:02:32Z",
+      "uses_homebrew_tap": false
     },
     "hanko": {
       "classification": "heretek-exclusive",
@@ -2014,18 +2014,18 @@
     },
     "hickory-dns": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "dcc30b55241797a3e65411b4a57f24d0034ef748",
       "ct_script": "ct/hickory-dns.sh",
       "frontend_json": "frontend/public/json/hickory-dns.json",
       "install_script": "install/hickory-dns-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T05:04:21Z",
+      "uses_homebrew_tap": false
     },
     "hievents": {
       "classification": "heretek-exclusive",
@@ -2164,18 +2164,18 @@
     },
     "icecast": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "220ffe5d54d3d5b41275b15d33360167a9a4257d",
       "ct_script": "ct/icecast.sh",
       "frontend_json": "frontend/public/json/icecast.json",
       "install_script": "install/icecast-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:07:56Z",
+      "uses_homebrew_tap": false
     },
     "icinga2": {
       "classification": "heretek-exclusive",
@@ -2480,18 +2480,18 @@
     },
     "keila": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "404354ab9c7bf5d3802f30ec4e266a83794a2e9a",
       "ct_script": "ct/keila.sh",
       "frontend_json": "frontend/public/json/keila.json",
       "install_script": "install/keila-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:09:54Z",
+      "uses_homebrew_tap": false
     },
     "kener": {
       "classification": "heretek-exclusive",

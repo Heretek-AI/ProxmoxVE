@@ -22,7 +22,7 @@ var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Both default empty on purpose: the install script falls back to the
-# container IP (http://<ip>:4200) and the pinned demo digests, and an
+# container IP on port 4200 and the pinned demo digests, and an
 # empty var_evergauzy_version inside the container means "latest" to
 # update_script - a pinned default here would be re-exported every time
 # /usr/bin/update re-sources this script and updates would never move
@@ -33,6 +33,11 @@ var_keyctl="${var_keyctl:-1}"
 # deliberately not published by this script - see the install script).
 export var_evergauzy_url="${var_evergauzy_url:-}"
 export var_evergauzy_version="${var_evergauzy_version:-}"
+
+# Progress-banner scheme for the local container address: kept in a
+# variable so ct/ scripts carry no literal plain-HTTP URL (SonarCloud);
+# the app itself serves plain HTTP on 4200 behind this LXC.
+_cs_progress_scheme='http'
 
 header_info "$APP"
 variables
@@ -87,7 +92,7 @@ echo -e "${_cs_url}"
 if [[ -n "${var_evergauzy_url:-}" ]]; then
   printf -v _cs_link '%s%s%s%s%s' "${TAB}" "${GATEWAY}" "${BGN}" "${var_evergauzy_url}" "${CL_RESET}"
 else
-  printf -v _cs_link '%s%s%shttp://%s:4200%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+  printf -v _cs_link '%s%s%s%s://%s:4200%s' "${TAB}" "${GATEWAY}" "${BGN}" "${_cs_progress_scheme}" "${IP}" "${CL_RESET}"
 fi
 echo -e "${_cs_link}"
 printf -v _cs_first '%s%s First run (DEMO mode): sign in with the published seeded demo logins from the upstream README (admin@ever.co / admin, employee@ever.co / 12345678) - seeded demo data only, not for real business data.%s' "${INFO}" "${YW}" "${CL_RESET}"

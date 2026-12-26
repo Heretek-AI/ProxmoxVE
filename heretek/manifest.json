@@ -483,18 +483,18 @@
     },
     "brave-sync-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "883f6c90a5b502dcd12c1b6107fc9d3c910c34f8",
       "ct_script": "ct/brave-sync-server.sh",
       "frontend_json": "frontend/public/json/brave-sync-server.json",
       "install_script": "install/brave-sync-server-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_BUILD",
+      "tested_at": "2026-12-26T04:49:21Z",
+      "uses_homebrew_tap": false
     },
     "browserless": {
       "classification": "heretek-exclusive",
@@ -798,18 +798,18 @@
     },
     "crawlab": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "d192ed5685b5fc1afca56713791959f046eb1512",
       "ct_script": "ct/crawlab.sh",
       "frontend_json": "frontend/public/json/crawlab.json",
       "install_script": "install/crawlab-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:46:23Z",
+      "uses_homebrew_tap": false
     },
     "cron-job": {
       "classification": "heretek-exclusive",
@@ -843,18 +843,18 @@
     },
     "crucible": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "bc5d5c6e80917bd4a700983926ab143af521b873",
       "ct_script": "ct/crucible.sh",
       "frontend_json": "frontend/public/json/crucible.json",
       "install_script": "install/crucible-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:38:28Z",
+      "uses_homebrew_tap": false
     },
     "ctrlpanel": {
       "classification": "heretek-exclusive",
@@ -1309,18 +1309,18 @@
     },
     "ever-gauzy": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "1f1dc2644f040bea4ff1fe4665eeece7797bc07f",
       "ct_script": "ct/ever-gauzy.sh",
       "frontend_json": "frontend/public/json/ever-gauzy.json",
       "install_script": "install/ever-gauzy-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T04:52:26Z",
+      "uses_homebrew_tap": false
     },
     "every-gauzy": {
       "classification": "heretek-exclusive",

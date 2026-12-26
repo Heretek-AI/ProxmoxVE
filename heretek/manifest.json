@@ -4859,17 +4859,17 @@
     },
     "rybbit": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "0f86b7a0e91b77f1f0289508cfe40ca42b4a4079",
       "ct_script": "ct/rybbit.sh",
       "frontend_json": "frontend/public/json/rybbit.json",
       "install_script": "install/rybbit-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_BUILD",
+      "tested_at": "2026-12-26T06:07:00Z",
       "uses_homebrew_tap": false
     },
     "safeline": {

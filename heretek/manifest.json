@@ -4932,6 +4932,21 @@
       "tested_at": "2026-12-25T10:43:11Z",
       "uses_homebrew_tap": false
     },
+    "rtl-433": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "d56fd5df7950e5fca168782c22b68dd91c73acb8",
+      "ct_script": "ct/rtl-433.sh",
+      "frontend_json": "frontend/public/json/rtl-433.json",
+      "install_script": "install/rtl-433-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 391,
+      "status": "PASS",
+      "tested_at": "2026-12-26T17:17:40Z",
+      "uses_homebrew_tap": false
+    },
     "rtl433": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

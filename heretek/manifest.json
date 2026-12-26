@@ -2164,17 +2164,17 @@
     },
     "icecast": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "220ffe5d54d3d5b41275b15d33360167a9a4257d",
       "ct_script": "ct/icecast.sh",
       "frontend_json": "frontend/public/json/icecast.json",
       "install_script": "install/icecast-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:07:56Z",
       "uses_homebrew_tap": false
     },
     "icinga2": {

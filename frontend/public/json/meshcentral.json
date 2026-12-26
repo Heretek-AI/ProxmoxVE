@@ -1,0 +1,54 @@
+{
+  "name": "MeshCentral",
+  "slug": "meshcentral",
+  "categories": [
+    4,
+    6,
+    9
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://ylianst.github.io/MeshCentral/",
+  "website": "https://meshcentral.com",
+  "logo": "https://raw.githubusercontent.com/ylianst/MeshCentral/master/images/logo.png",
+  "config_path": "/var/lib/meshcentral/config.json",
+  "description": "MeshCentral is a complete web-based remote monitoring and management server: once running, you install agents on your computers and take control of them from the browser with full remote desktop, terminal and file management. This script runs upstream's npm package natively inside an unprivileged Debian 13 LXC with Node.js 22, data in /var/lib/meshcentral, and a systemd service on port 443 (HTTPS with a MeshCentral-generated self-signed certificate).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/meshcentral.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open https://<IP> (port 443), accept the self-signed certificate warning, and create the first administrator account in the browser. No default credentials are seeded; server data and certificates live in /var/lib/meshcentral.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration is /var/lib/meshcentral/config.json (settings.port is 443 by default). Point a DNS name at this container and put a real certificate in front of it (for example a reverse proxy with TLS offloading, or MeshCentral's own cert settings) for agent connections over the internet.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update inside the container: the latest upstream release is installed with meshcentral-deploy into /opt/meshcentral while the existing data directory and configuration are preserved, and the service is restarted with a status-page fallback if the app cannot start.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the unprivileged meshcentral user with CAP_NET_BIND_SERVICE so it can bind port 443 unprivileged. Logs are available with: journalctl -u meshcentral",
+      "type": "info"
+    }
+  ]
+}

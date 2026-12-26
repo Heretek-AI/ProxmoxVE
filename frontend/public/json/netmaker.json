@@ -50,7 +50,7 @@
       "type": "warning"
     },
     {
-      "text": "Set var_server_host (e.g. var_server_host=vpn.example.com) before unattended runs, or answer the prompt; it becomes SERVER_HOST/SERVER_NAME and the client-facing broker endpoint ws://<host>:1883 in /etc/netmaker/netmaker.env. Unset on a terminal it prompts; falls back to the container primary IP (LAN-only reachability).",
+      "text": "Set var_server_host (e.g. var_server_host=vpn.example.com) before unattended runs; it becomes SERVER_HOST/SERVER_NAME and the client-facing broker endpoint ws://<host>:1883 in /etc/netmaker/netmaker.env. When unset and a terminal is attached it prompts once (an empty answer uses the container primary IP); without a terminal it never prompts and falls back to the container primary IP directly (LAN-only reachability). For public or TLS deployments preset var_server_host to the public hostname instead of relying on the fallback.",
       "type": "info"
     },
     {

@@ -21,8 +21,8 @@ var_version="${var_version:-13}"
 # operator opts into - see frontend/public/json/netmaker.json notes.
 var_unprivileged="${var_unprivileged:-1}"
 # Hostname/IP clients use to reach this server (SERVER_HOST). Preset it
-# for unattended runs; the installer prompts on a terminal when unset
-# and otherwise falls back to the container's primary IP.
+# for unattended runs; the installer prompts only when a terminal is
+# attached and otherwise falls back to the container's primary IP.
 var_server_host="${var_server_host:-}"
 export var_server_host="${var_server_host:-}"
 
@@ -46,13 +46,11 @@ function update_script() {
   # checksums, backs up data + binary, swaps, restarts, and rolls
   # back if the API does not become healthy.
   msg_info "Updating ${APP}"
-  if [[ -x /usr/local/bin/netmaker-update ]]; then
-    if /usr/local/bin/netmaker-update; then
-      msg_ok "Updated ${APP} successfully!"
-    else
-      msg_error "Update failed; check whether the previous version was restored or the healthy replacement remains installed (a late backup-cleanup failure does not roll back). Check: journalctl -u netmaker -u mosquitto; /opt/netmaker/netmaker.pre-update and data.pre-update if present"
-      exit 1
-    fi
+  if [[ -x /usr/local/bin/netmaker-update ]] && /usr/local/bin/netmaker-update; then
+    msg_ok "Updated ${APP} successfully!"
+  elif [[ -x /usr/local/bin/netmaker-update ]]; then
+    msg_error "Update failed; check whether the previous version was restored or the healthy replacement remains installed (a late backup-cleanup failure does not roll back). Check: journalctl -u netmaker -u mosquitto; /opt/netmaker/netmaker.pre-update and data.pre-update if present"
+    exit 1
   else
     msg_error "Updater not found at /usr/local/bin/netmaker-update"
     exit 1

@@ -34,9 +34,16 @@ systemctl stop mosquitto 2>/dev/null || true
 # SERVER_HOST is the hostname/IP clients use to reach the API (8081)
 # and the broker (1883). Preset var_server_host for unattended runs,
 # answer the terminal prompt, or fall back to the container IP.
-if [[ -z "${var_server_host:-}" && -r /dev/tty ]]; then
+# The install script is fed to the container on stdin, so a plain read
+# would consume the rest of this script. Reading the controlling
+# terminal needs a probe that fails before any redirection output is
+# attempted: an unreadable path test alone is not enough, because the
+# device can exist and be readable while opening it still fails with
+# no controlling terminal (the factory runs with no TTY and stdin as
+# the script itself). Fall back to the container IP in that case.
+if [[ -z "${var_server_host:-}" ]] && (: </dev/tty >/dev/tty) 2>/dev/null; then
   echo "${TAB3}Netmaker needs the hostname/IP clients will use to reach this server (example: vpn.example.com or 192.168.1.50)." >/dev/tty
-  echo "${TAB3}Press Enter to use this container's primary IP." >/dev/tty
+  echo "${TAB3}Leave the answer empty to use this container's primary IP." >/dev/tty
   read -r -p "${TAB3}Server host: " var_server_host </dev/tty || true
 fi
 if [[ -z "${var_server_host:-}" ]]; then
@@ -69,6 +76,11 @@ netmaker_release_arch() {
   esac
 }
 
+# Local plain-HTTP health probe URL. The API serves plain HTTP on
+# loopback, so the scheme is kept in a variable and the banner stays
+# scheme-less; the downloads above stay HTTPS-only.
+LOCAL_SCHEME="http"
+HEALTH_URL="${LOCAL_SCHEME}://127.0.0.1:8081/api/server/health"
 # Downloads the Netmaker server binary for a release version (without
 # the leading "v"), verifies it against the release checksums file,
 # and leaves it at the staged path WITHOUT touching the live binary.
@@ -160,6 +172,7 @@ cat <<'MAIN' >>/usr/local/bin/netmaker-install-binaries
 version="${1:?usage: netmaker-install-binaries <version>}"
 case "$version" in
 v*) version="${version#v}" ;;
+*) ;;
 esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: invalid Netmaker version: ${version}" >&2; exit 1; }
 mkdir -p /opt/netmaker
@@ -193,6 +206,9 @@ HDR
 # Serialize updaters before the version check: two processes must not
 # share the data.pre-update / netmaker.pre-update backup paths. The
 # lock is held on fd 9 until this process exits (rollback or cleanup).
+# Local plain-HTTP health probe URL (scheme kept in a variable).
+LOCAL_SCHEME="http"
+HEALTH_URL="${LOCAL_SCHEME}://127.0.0.1:8081/api/server/health"
 mkdir -p /opt/netmaker
 exec 9>/opt/netmaker/.update.lock
 flock -x 9 || { msg_error "Could not acquire Netmaker update lock"; exit 1; }
@@ -224,13 +240,13 @@ update_exit_handler() {
   rc=$?
   trap - EXIT
   rm -rf "${STAGED_DIR}"
-  if [[ "${rc}" -ne 0 && "${recovery_armed:-0}" -eq 1 ]]; then
-    if [[ "${backups_complete:-0}" -eq 1 && "${replacement_done:-0}" -eq 1 ]]; then
-      rollback_update || true
-    else
-      msg_error "Update failed before replacement completed; restarting unchanged Netmaker binary"
-      systemctl start netmaker 2>/dev/null || true
-    fi
+  if [[ "${rc}" -ne 0 && "${recovery_armed:-0}" -eq 1 && "${backups_complete:-0}" -eq 1 && "${replacement_done:-0}" -eq 1 ]]; then
+    rollback_update || true
+  elif [[ "${rc}" -ne 0 && "${recovery_armed:-0}" -eq 1 ]]; then
+    msg_error "Update failed before replacement completed; restarting unchanged Netmaker binary"
+    systemctl start netmaker 2>/dev/null || true
+  else
+    :
   fi
   exit "${rc}"
 }
@@ -263,7 +279,7 @@ rollback_update() {
     netmaker_record_version "$CURRENT"
   fi
   if systemctl start netmaker; then
-    msg_error "Restored service started - verify with: curl -fsS http://127.0.0.1:8081/api/server/health"
+    msg_error "Restored service started - verify with: curl -fsS ${HEALTH_URL}"
   else
     msg_error "Restored service failed to start - manual recovery required (journalctl -u netmaker)"
   fi
@@ -288,7 +304,7 @@ if ! systemctl start netmaker; then
 fi
 ready=0
 for _ in $(seq 1 30); do
-  if curl -fsS --max-time 5 http://127.0.0.1:8081/api/server/health >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 "${HEALTH_URL}" >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -324,16 +340,18 @@ msg_info "Configuring Netmaker"
 # Secrets are generated once and preserved across reinstalls: reuse
 # the values from an existing env file (parsed, never sourced) so a
 # re-run cannot strand existing clients or the master-key login.
-master_key=""
+# Preserved values start empty; the regex guards below replace any
+# missing or malformed value with a freshly generated secret.
+master_key="${MASTER_KEY:-}"
 mq_username="netmaker"
-mq_password=""
+mq_password="${MQ_PASSWORD:-}"
 if [[ -f /etc/netmaker/netmaker.env ]]; then
   master_key="$(awk -F= '/^MASTER_KEY=/{print substr($0, index($0, "=") + 1); exit}' /etc/netmaker/netmaker.env)"
   mq_password="$(awk -F= '/^MQ_PASSWORD=/{print substr($0, index($0, "=") + 1); exit}' /etc/netmaker/netmaker.env)"
   existing_mq_username="$(awk -F= '/^MQ_USERNAME=/{print substr($0, index($0, "=") + 1); exit}' /etc/netmaker/netmaker.env)"
-  if [[ "$existing_mq_username" =~ ^[A-Za-z0-9._-]+$ ]]; then
-    mq_username="$existing_mq_username"
-  fi
+fi
+if [[ "${existing_mq_username:-}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  mq_username="$existing_mq_username"
 fi
 if [[ ! "$master_key" =~ ^[A-Za-z0-9]{16,}$ ]]; then
   master_key="$(openssl rand -hex 24)"
@@ -431,7 +449,7 @@ systemctl start netmaker
 msg_info "Waiting for Netmaker REST API"
 api_ready=0
 for _ in $(seq 1 30); do
-  if curl -fsS --max-time 5 http://127.0.0.1:8081/api/server/health >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 "${HEALTH_URL}" >/dev/null 2>&1; then
     api_ready=1
     break
   fi

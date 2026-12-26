@@ -5219,17 +5219,17 @@
     },
     "security-onion": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "7baaf2f1aa6443bb49bd86379cd078cf4a77f43d",
       "ct_script": "ct/security-onion.sh",
       "frontend_json": "frontend/public/json/security-onion.json",
       "install_script": "install/security-onion-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 452,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T20:04:26Z",
       "uses_homebrew_tap": false
     },
     "senaite": {

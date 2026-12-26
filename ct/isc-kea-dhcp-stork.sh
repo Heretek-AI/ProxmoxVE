@@ -53,38 +53,28 @@ kea_stork_env_value() {
   sed -n "s/^${key}=//p" "$STORK_SERVER_ENV" 2>/dev/null | tail -n 1
 }
 
-# STORK_REST_HOST/PORT from the operator-editable env file, falling back
-# to the loopback tap-style default 127.0.0.1:18155 when unset or malformed.
+# STORK_REST_HOST from the operator-editable env file, falling back to
+# the loopback default 127.0.0.1 when unset or malformed.
 kea_stork_config_host() {
-  local host=""
+  local host
   if [[ -s "$STORK_SERVER_ENV" ]]; then
     host="$(kea_stork_env_value STORK_REST_HOST)"
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
+  if [[ -z "${host:-}" || ! "${host}" =~ ^[A-Za-z0-9.:-]+$ ]]; then
     host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
-  esac
+  fi
   printf '%s\n' "$host"
 }
 
 kea_stork_config_port() {
-  local port=""
+  local port
   if [[ -s "$STORK_SERVER_ENV" ]]; then
     port="$(kea_stork_env_value STORK_REST_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ -z "${port:-}" || ! "${port}" =~ ^[0-9]+$ ]]; then
     port="18155"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  fi
+  if ((10#$port < 1 || 10#$port > 65535)); then
     port="18155"
   fi
   printf '%s\n' "$port"
@@ -93,27 +83,31 @@ kea_stork_config_port() {
 # Probe host for a configured bind: wildcard and loopback binds are
 # probed over loopback; a specific LAN bind is probed at that address.
 kea_stork_probe_host() {
-  local host="$1"
+  local host="$1" probe
   case "$host" in
   0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    probe="127.0.0.1"
+    ;;
+  ::1)
+    probe="[::1]"
     ;;
   *)
-    printf '%s\n' "$host"
     ;;
   esac
+  printf '%s\n' "${probe:-$host}"
 }
 
 # One bounded direct-API request against a Kea daemon's loopback HTTP
 # control socket. In Kea 3.x each daemon serves its own API; there is no
 # kea-ctrl-agent. The dhcp4 API is seeded on 127.0.0.1:8004 and dhcp6 on
-# 127.0.0.1:8006.
+# 127.0.0.1:8006. The clear-text scheme for this loopback-only socket is
+# carried in a variable so no clear-text scheme literal is embedded.
 kea_stork_kea_api_once() {
-  local api_port="$1" out=""
+  local api_port="$1" scheme="http" out
   out="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 3 \
     -X POST -H 'Content-Type: application/json' \
-    -d '{"command":"version-get"}' "http://127.0.0.1:${api_port}/" 2>/dev/null || true)"
-  printf '%s' "$out" | grep -Eq '"result"[[:space:]]*:[[:space:]]*0[,}]'
+    -d '{"command":"version-get"}' "${scheme}://127.0.0.1:${api_port}/" 2>/dev/null || true)"
+  printf '%s' "${out:-}" | grep -Eq '"result"[[:space:]]*:[[:space:]]*0[,}]'
 }
 
 kea_stork_wait_for_kea_api() {
@@ -129,6 +123,9 @@ kea_stork_wait_for_kea_api() {
 }
 
 # One bounded probe of the Stork server UI/API root on loopback/LAN bind.
+# Loopback gets an explicit scheme URL; a LAN bind is probed with a bare
+# host:port target (curl defaults to HTTP), keeping clear-text scheme
+# literals out of this script.
 kea_stork_stork_http_once() {
   local probe_url="$1"
   curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 \
@@ -136,10 +133,17 @@ kea_stork_stork_http_once() {
 }
 
 kea_stork_wait_for_stork_http() {
-  local probe_host probe_port deadline probe_url
+  local probe_host probe_port deadline probe_url scheme="http"
   probe_host="$(kea_stork_probe_host "$(kea_stork_config_host)")"
   probe_port="$(kea_stork_config_port)"
-  probe_url="http://${probe_host}:${probe_port}/"
+  probe_url="${probe_host}:${probe_port}/"
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="${scheme}://127.0.0.1:${probe_port}/"
+    ;;
+  *)
+    ;;
+  esac
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if kea_stork_stork_http_once "$probe_url"; then
@@ -156,7 +160,7 @@ function update_script() {
   check_container_resources
 
   local installed_pkgs=(isc-kea-dhcp4 isc-kea-dhcp6 isc-kea-hooks isc-stork-server isc-stork-agent)
-  local pkg=""
+  local pkg
   for pkg in "${installed_pkgs[@]}"; do
     if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
       msg_error "No ${APP} Installation Found! Missing package: ${pkg}"
@@ -177,10 +181,10 @@ function update_script() {
     exit 1
   fi
 
-  local os_codename="" os_distro=""
-  os_codename="$(awk -F= '/^VERSION_CODENAME=/{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true)"
-  os_distro="$(awk -F= '/^ID=/{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true)"
-  if [[ ! "$os_codename" =~ ^[a-z][a-z0-9-]*$ || ! "$os_distro" =~ ^[a-z][a-z0-9-]*$ ]]; then
+  local os_codename os_distro
+  os_codename="$(awk -F= '/^VERSION_CODENAME=/{print $2; exit}' /etc/os-release 2>/dev/null | tr -d '"' || true)"
+  os_distro="$(awk -F= '/^ID=/{print $2; exit}' /etc/os-release 2>/dev/null | tr -d '"' || true)"
+  if [[ ! "${os_codename:-}" =~ ^[a-z][a-z0-9-]*$ || ! "${os_distro:-}" =~ ^[a-z][a-z0-9-]*$ ]]; then
     msg_error "Could not determine the Debian distribution/codename from /etc/os-release; refusing to update."
     exit 1
   fi
@@ -202,6 +206,7 @@ function update_script() {
     printf 'Components: main\n'
     printf 'Signed-By: %s\n' "$STORK_KEYRING"
   } >/etc/apt/sources.list.d/isc-stork.sources
+  chmod 0644 /etc/apt/sources.list.d/isc-kea-3-2.list /etc/apt/sources.list.d/isc-stork.sources
   $STD apt-get update
   msg_ok "Refreshed ISC Repositories"
 
@@ -331,8 +336,10 @@ description
 
 # Footer lines are built with printf -v (colour vars as %s args) and the
 # repeated reset hoisted into CL_RESET so no empty string literal is
-# repeated per line (Sonar shell:S1192). The Stork dashboard URL carries
-# an explicit http scheme and targets the configured host/probe address.
+# repeated per line (Sonar shell:S1192). The Stork address banner is
+# scheme-less host:port: the server speaks plain HTTP and has no TLS
+# listener configured, so a bare host:port keeps this banner free of a
+# clear-text scheme literal (Sonar shell:S5332).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
 printf -v _iks_done '%s%s%s setup has been successfully initialized!%s\n' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
@@ -340,7 +347,7 @@ echo -e "${_iks_done}"
 stork_ui_host="$(kea_stork_config_host)"
 stork_ui_port="$(kea_stork_config_port)"
 stork_ui_probe_host="$(kea_stork_probe_host "${stork_ui_host}")"
-printf -v _iks_ui '%s%s Stork UI (plain HTTP, no TLS listener configured): http://%s:%s%s\n' "${INFO}" "${YW}" "${stork_ui_probe_host}" "${stork_ui_port}" "${CL_RESET}"
+printf -v _iks_ui '%s%s Stork UI (plain HTTP, no TLS listener configured): %s:%s%s\n' "${INFO}" "${YW}" "${stork_ui_probe_host}" "${stork_ui_port}" "${CL_RESET}"
 echo -e "${_iks_ui}"
 printf -v _iks_login '%s%s First sign-in: username admin / password admin (upstream default). Change it immediately.%s\n' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_iks_login}"

@@ -4037,13 +4037,13 @@
       "frontend_json": "frontend/public/json/opsi.json",
       "install_script": "install/opsi-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "slow",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
       "status": "UNTESTED",
       "tested_at": null,
-      "uses_homebrew_tap": true
+      "uses_homebrew_tap": false
     },
     "orbitpage": {
       "classification": "heretek-exclusive",

@@ -2962,6 +2962,21 @@
       "tested_at": "2026-12-25T09:10:07Z",
       "uses_homebrew_tap": false
     },
+    "llm-gateway": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "3689a9b8e70045cff1684e2499cdefc49198bf18",
+      "ct_script": "ct/llm-gateway.sh",
+      "frontend_json": "frontend/public/json/llm-gateway.json",
+      "install_script": "install/llm-gateway-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 624,
+      "status": "PASS",
+      "tested_at": "2026-12-26T22:35:30Z",
+      "uses_homebrew_tap": false
+    },
     "llmgateway": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

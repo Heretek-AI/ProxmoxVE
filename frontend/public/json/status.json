@@ -1575,6 +1575,14 @@
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:10:07Z"
   },
+  "llm-gateway": {
+    "classification": "PASS",
+    "commit_sha": "3689a9b8e70045cff1684e2499cdefc49198bf18",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T22:35:30Z"
+  },
   "llmgateway": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

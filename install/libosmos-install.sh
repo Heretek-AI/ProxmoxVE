@@ -223,6 +223,7 @@ finally:
   export ROCM="$rocm_dir" HIP_ARCH=gfx1151
   make -C "$staging" -j"$(nproc)" \
     ROCM="$rocm_dir" HIP_ARCH=gfx1151 \
+    KERNEL_DEFS="-Wno-hip-deprecated-builtins" \
     lib/libosmos.a lib/libosmos_hip.a serve api
 
   api_version="$("$build_target/bin/osmos-api" --version)"
@@ -267,7 +268,7 @@ WantedBy=multi-user.target
 EOF
   mkdir -p "$container/usr/local/bin"
   libosmos_update_url="${LIBOSMOS_UPDATE_URL:-${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/install/libosmos-update.sh}"
-  libosmos_update_sha="${LIBOSMOS_UPDATE_SHA256:-05b3c0e449ee983d294332f78af5ebe5fa057b88f8d6bef1d2e9fa74956241c0}"
+  libosmos_update_sha="${LIBOSMOS_UPDATE_SHA256:-28c6081674d096c5ba3509c60dee0439fb39526025b6f0f490df04d62ccfc539}"
   if [[ -n "${LIBOSMOS_UPDATE_URL+x}" && -z "${LIBOSMOS_UPDATE_SHA256+x}" ]]; then
     printf 'ERROR: LIBOSMOS_UPDATE_URL override requires LIBOSMOS_UPDATE_SHA256\n' >&2
     exit 1

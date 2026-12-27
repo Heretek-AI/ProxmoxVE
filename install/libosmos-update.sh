@@ -234,6 +234,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   export ROCM="${ROCM_DIR:-/opt/rocm}" HIP_ARCH=gfx1151
   make -C "$release" -j"$(nproc)" \
     ROCM="$ROCM" HIP_ARCH=gfx1151 \
+    KERNEL_DEFS="-Wno-hip-deprecated-builtins" \
     lib/libosmos.a lib/libosmos_hip.a serve api
 
   api_version="$("$release/bin/osmos-api" --version)"

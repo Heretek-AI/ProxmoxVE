@@ -13,7 +13,7 @@
   "website": "https://github.com/mrsirg97-rgb/libosmos",
   "logo": null,
   "config_path": "/opt/libosmos/libosmos.env",
-  "description": "libosmos is an inference engine for AMD Strix Halo (gfx1151) that serves the osmos1.7b pack through an OpenAI-compatible API on loopback 127.0.0.1:8091 by default. The installer verifies pinned ROCm 7.14.1 and osmos 0.20.1 archives, proves O_DIRECT-capable dir/btrfs storage, and builds from source; the API has no API key (unauthenticated) so keep it on loopback or a trusted network.",
+  "description": "libosmos is a 0-ULP bit-exact local LLM inference engine for AMD Strix Halo (gfx1151) that serves OpenAI and Anthropic Messages APIs on loopback 127.0.0.1:8091 by default. The installer fetches the latest ROCm TheRock gfx1151 SDK from AMD's nightly tarball index, builds libosmos v0.38.2 from source, verifies O_DIRECT storage, and installs the osmos1.7b-q4 starter pack.",
   "install_methods": [
     {
       "type": "default",
@@ -37,11 +37,11 @@
       "type": "warning"
     },
     {
-      "text": "Storage must be a dir or btrfs rootdir with O_DIRECT support and enough free space for the selected pack (osmos1.7b needs about 48 GiB fetch plus derived, ROCm, source, build and headroom). LVM-thin, ZFS and network storage fail closed.",
+      "text": "Storage must support O_DIRECT (lvmthin/lvm ext4, dir, or btrfs rootdir) with enough free space for ROCm, source build, and your chosen model pack (osmos1.7b-q4 is ~1.3 GB; larger packs like nemochonk-nano need 62+ GB).",
       "type": "warning"
     },
     {
-      "text": "Build from source takes about 30 minutes; the first start then downloads the osmos1.7b models. Follow it with: systemctl status libosmos and journalctl -fu libosmos.",
+      "text": "Build from source compiles HIP kernels for gfx1151 and downloads the starter pack (osmos1.7b-q4). Follow it with: systemctl status libosmos and journalctl -fu libosmos.",
       "type": "info"
     },
     {

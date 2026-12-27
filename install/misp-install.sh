@@ -450,7 +450,12 @@ msg_info "Installing PHP 8.3 and extensions"
 PHP_VERSION="8.3" PHP_FPM="NO" PHP_APACHE="NO" \
   PHP_MODULE="redis,pgsql,bcmath,gnupg" \
   setup_php
-$STD apt install -y php-redis php-pgsql
+# setup_php already installed php8.3-redis/php8.3-pgsql for the pinned 8.3
+# series. Unversioned php-redis/php-pgsql now resolve via the Sury repo to
+# the default series (8.6), whose packages are not installable alongside
+# the pinned 8.3 CLI (apt exit 100). Pin the versioned packages instead;
+# they are idempotent no-ops when setup_php succeeded.
+$STD apt install -y php8.3-redis php8.3-pgsql
 setup_composer
 php_ver="$(php -r 'echo PHP_VERSION;' 2>/dev/null || true)"
 case "$php_ver" in

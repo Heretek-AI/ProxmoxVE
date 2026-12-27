@@ -389,6 +389,23 @@ def test_hardware_signatures(line: str) -> None:
     assert result.reason
 
 
+def test_strata_gpu_missing_in_diag_footer_classifies_as_hardware() -> None:
+    log = (
+        "Creating a Strata LXC\n"
+        "Completed Successfully!\n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        "--- journalctl -u strata.service -n 50 ---\n"
+        "Dec 26 18:52:00 strata strata[9646]: [!] Strata can't run on this computer: "
+        "no graphics card that Strata can use was found. The model will download, but "
+        "it will not run here (next step: Strata needs an NVIDIA or AMD graphics card, "
+        "an Intel Arc card or an Apple Silicon Mac, and there is no CPU-only engine for this computer).\n"
+        "Dec 26 18:52:01 strata systemd[1]: Failed to start strata.service - Strata inference server.\n"
+    )
+    result = cf.analyze_failure(log, exit_code=1, install_rc=0, probe_failed=True)
+    assert result.category == cf.FAIL_HARDWARE
+    assert result.matched_pattern == "no_usable_gpu"
+
+
 def test_host_build_log_errors_reach_classifier() -> None:
     log = (
         "Creating a demo LXC\n"

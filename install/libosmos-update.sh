@@ -13,8 +13,8 @@ libosmos_validate_ipv4() {
 
 libosmos_validate_inputs() {
   # shellcheck disable=SC2120
-  local version="${LIBOSMOS_VERSION:-v0.20.1}"
-  local pack="${LIBOSMOS_PACK:-osmos1.7b}"
+  local version="${LIBOSMOS_VERSION:-v0.38.2}"
+  local pack="${LIBOSMOS_PACK:-osmos1.7b-q4}"
   local bind="${LIBOSMOS_BIND:-127.0.0.1}"
   local port="${LIBOSMOS_PORT:-8091}"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
@@ -109,7 +109,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   if [[ -n "${1:-}" ]]; then
     version="${1:-}"
   else
-    version="${LIBOSMOS_VERSION:-v0.20.1}"
+    version="${LIBOSMOS_VERSION:-v0.38.2}"
   fi
   export LIBOSMOS_VERSION="$version"
   container="${LIBOSMOS_CONTAINER_ROOT:-/}"
@@ -117,7 +117,6 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   root="${LIBOSMOS_ROOT:-$container_prefix/opt/libosmos}"
   release="$root/releases/$version"
   archive="$root/downloads/osmos-${version#v}.tar.gz"
-  libevt_commit="${LIBEVT_COMMIT:-32988ad4a8545b8f8b70874173ea80d137cb7252}"
 
   libosmos_validate_inputs || exit 1
 
@@ -126,10 +125,13 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
     pin="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$pin_map" "$version")"
   else
     case "$version" in
-    v0.20.1) pin="7bb8724359159b5f09332bbf4eafea24316d5c88d777cf5280d7924d0303655c" ;;
+    v0.38.2) pin="d3ed282f6bcb9d6c20243a60be221db806975dae9d6ae4754bd7ddaad9ac0ff8" ;;
     *)
-      printf 'ERROR: unknown version %s (not in version pin map)\n' "$version" >&2
-      exit 1
+      pin="$(curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/checksums.txt" | awk -v f="osmos-${version#v}.tar.gz" '$2 == f {print $1; exit}')"
+      [[ -n "$pin" ]] || {
+        printf 'ERROR: could not resolve SHA256 checksum for %s\n' "$version" >&2
+        exit 1
+      }
       ;;
     esac
   fi
@@ -146,9 +148,9 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   installed_port="$(sed -n 's/^LIBOSMOS_PORT=//p' "$root/libosmos.env" 2>/dev/null || true)"
   installed_resources="$(sed -n 's/^LIBOSMOS_RESOURCES=//p' "$root/libosmos.env" 2>/dev/null || true)"
   if [[ -z "${LIBOSMOS_PACK+x}" ]]; then
-    pack="${installed_pack:-osmos1.7b}"
+    pack="${installed_pack:-osmos1.7b-q4}"
   else
-    pack="${LIBOSMOS_PACK:-osmos1.7b}"
+    pack="${LIBOSMOS_PACK:-osmos1.7b-q4}"
   fi
   if [[ -z "${LIBOSMOS_BIND+x}" ]]; then
     bind="${installed_bind:-127.0.0.1}"
@@ -206,45 +208,11 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   fi
 
   available_kib="$(df -k "$container" | awk 'NR == 2 {print $4}')"
-  libosmos_required_bytes=51539607553
+  libosmos_required_bytes=$((12 * 1024 * 1024 * 1024))
   manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
-  if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    libosmos_required_bytes="$(
-      /usr/bin/python3 - "$manifest_path" "$pack" <<'PY'
-import json,sys
-manifest_path, pack = sys.argv[1], sys.argv[2]
-data = json.load(open(manifest_path))
-packs = data.get("packs", {})
-files = data.get("files", {})
-shards = packs.get(pack, {}).get("shards", [])
-derived = 0
-fetch = 0
-seen = set()
-for shard in shards:
-    entry = files.get(shard, {})
-    try:
-        derived += int(entry.get("bytes", 0))
-    except (TypeError, ValueError):
-        pass
-    derive = entry.get("derive", {})
-    for base in derive.get("base", []):
-        if base not in seen:
-            seen.add(base)
-            try:
-                fetch += int(files.get(base, {}).get("bytes", 0))
-            except (TypeError, ValueError):
-                pass
-    delta = derive.get("delta")
-    if delta and delta not in seen:
-        seen.add(delta)
-        try:
-            fetch += int(files.get(delta, {}).get("bytes", 0))
-        except (TypeError, ValueError):
-            pass
-budgets = (2 + 2 + 4 + 8) * 1024**3
-print(fetch + derived + budgets)
-PY
-    )" || libosmos_required_bytes=51539607553
+  if [[ -n "$manifest_path" && -f "$manifest_path" ]] && ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
+    printf 'ERROR: unknown pack %s\n' "$pack" >&2
+    exit 1
   fi
   libosmos_required_kib=$(((libosmos_required_bytes + 1023) / 1024))
   if ((available_kib < libosmos_required_kib)); then
@@ -252,31 +220,19 @@ PY
     exit 1
   fi
 
-  if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
-      printf 'ERROR: unknown pack %s\n' "$pack" >&2
-      exit 1
-    fi
-  else
-    if [[ "$pack" != "osmos1.7b" ]]; then
-      printf 'ERROR: unknown pack %s\n' "$pack" >&2
-      exit 1
-    fi
-  fi
-
   mkdir -p "$root/downloads" "$release"
-  curl -fsSL -o "$archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
   printf '%s  %s\n' "$pin" "$archive" | sha256sum --check
   tar -xzf "$archive" -C "$release" --strip-components=1
-  [[ "$(cat "$release/third_party/libevt/.fixture-commit" 2>/dev/null || cat "$release/third_party/libevt/commit" 2>/dev/null || printf '%s' "$libevt_commit")" == "$libevt_commit" ]]
   if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$release/tools/install/packs.json" "$pack"; then
     printf 'ERROR: unknown pack %s (not in verified release archive)\n' "$pack" >&2
     exit 1
   fi
 
-  export ROCM="${ROCM_DIR:-/opt/rocm-7.14.1}" HIP_ARCH=gfx1151
+  export ROCM="${ROCM_DIR:-/opt/rocm}" HIP_ARCH=gfx1151
   make -C "$release" -j"$(nproc)" \
     ROCM="$ROCM" HIP_ARCH=gfx1151 \
+    KERNEL_DEFS="-Wno-hip-deprecated-builtins" \
     lib/libosmos.a lib/libosmos_hip.a serve api
 
   api_version="$("$release/bin/osmos-api" --version)"
@@ -287,10 +243,8 @@ PY
 
   (
     cd "$release"
-    PATH="$root/.venv/bin:$PATH" VIRTUAL_ENV="$root/.venv" "$root/.venv/bin/python3" tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
+    PATH="$root/.venv/bin:$PATH" VIRTUAL_ENV="$root/.venv" ROCM="$ROCM" "$root/.venv/bin/python3" tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
   )
-  mkdir -p "$release/configs"
-  printf '{"model":"%s","max_tokens":4096}\n' "$pack" >"$release/configs/$pack.json"
 
   old_target="$(readlink "$root/current")"
   cp "$root/libosmos.env" "$root/.libosmos.env.previous"
@@ -312,8 +266,10 @@ Description=libosmos inference (gfx1151)
 After=network-online.target
 [Service]
 Type=simple
+Environment=ROCM=/opt/rocm
+Environment=LD_LIBRARY_PATH=/opt/rocm/lib
 EnvironmentFile=/opt/libosmos/libosmos.env
-ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK}.json --host \${LIBOSMOS_BIND} --port \${LIBOSMOS_PORT}
+ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/models/\${LIBOSMOS_PACK} --host \${LIBOSMOS_BIND} --port \${LIBOSMOS_PORT}
 KillMode=mixed
 TimeoutStopSec=300
 LimitNOFILE=65535

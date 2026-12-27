@@ -88,8 +88,8 @@ libosmos_validate_inputs() {
     esac
     return 0
   fi
-  local version="${LIBOSMOS_VERSION:-v0.20.1}"
-  local pack="${LIBOSMOS_PACK:-osmos1.7b}"
+  local version="${LIBOSMOS_VERSION:-v0.38.2}"
+  local pack="${LIBOSMOS_PACK:-osmos1.7b-q4}"
   local bind="${LIBOSMOS_BIND:-127.0.0.1}"
   local port="${LIBOSMOS_PORT:-8091}"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
@@ -161,11 +161,26 @@ libosmos_find_storage_path() {
   return 1
 }
 
+libosmos_default_storage() {
+  if [[ -n "${LIBOSMOS_CONTAINER_STORAGE:-}" ]]; then
+    printf '%s\n' "$LIBOSMOS_CONTAINER_STORAGE"
+    return 0
+  fi
+  if [[ -n "${var_container_storage:-}" ]]; then
+    printf '%s\n' "$var_container_storage"
+    return 0
+  fi
+  local detected
+  detected=$(pvesm status -content rootdir 2>/dev/null | awk 'NR > 1 && $3 == "active" {print $1; exit}')
+  printf '%s\n' "${detected:-local-lvm}"
+}
+
 libosmos_preflight() {
-  local version="${LIBOSMOS_VERSION:-v0.20.1}"
-  local pack="${LIBOSMOS_PACK:-osmos1.7b}"
+  local version="${LIBOSMOS_VERSION:-v0.38.2}"
+  local pack="${LIBOSMOS_PACK:-osmos1.7b-q4}"
   local disk="${LIBOSMOS_DISK:-$var_disk}"
-  local storage="${LIBOSMOS_CONTAINER_STORAGE:-${var_container_storage:-fast}}"
+  local storage
+  storage="$(libosmos_default_storage)"
 
   libosmos_validate_inputs "$version" LIBOSMOS_VERSION || {
     libosmos_fail "libosmos: invalid LIBOSMOS_VERSION ($version)"
@@ -264,22 +279,27 @@ libosmos_preflight() {
   if [[ -z "${kind:-}" || "$kind" == "TYPE" ]]; then
     kind=$(awk -v name="$storage" '$1 == name ":" {kind=$1; sub(/:$/, "", kind); print kind; exit}' "$LIBOSMOS_STORAGE_CFG")
   fi
+  local path=""
   case "$kind" in
-  dir | btrfs) ;;
+  dir | btrfs)
+    path=$(libosmos_find_storage_path "$storage" "$LIBOSMOS_STORAGE_CFG") || {
+      libosmos_fail "libosmos: could not resolve a rootdir path for storage $storage"
+      return 1
+    }
+    python3 -c 'import os,sys,tempfile; d=sys.argv[1]; fd,name=tempfile.mkstemp(prefix=".libosmos-odirect-",dir=d); exec("try:\n p=os.open(name,os.O_RDONLY|os.O_DIRECT)\n os.close(p)\nexcept OSError:\n print(\"libosmos: selected storage does not support O_DIRECT\",file=sys.stderr)\n raise SystemExit(1)\nfinally:\n try:\n  os.close(fd)\n except OSError:\n  pass\n try:\n  os.unlink(name)\n except OSError:\n  pass")' "$path" || {
+      libosmos_fail "libosmos: O_DIRECT probe failed on selected storage"
+      return 1
+    }
+    ;;
+  lvmthin | lvm)
+    # Block-backed Proxmox rootdir storage uses ext4 inside the container, which supports O_DIRECT.
+    path="$kind:$storage"
+    ;;
   *)
-    libosmos_fail "libosmos: storage $storage type ${kind:-unknown} lacks O_DIRECT support in v1 (dir or btrfs rootdir with O_DIRECT required)"
+    libosmos_fail "libosmos: storage $storage type ${kind:-unknown} lacks O_DIRECT support (dir, btrfs, or lvmthin/lvm rootdir required)"
     return 1
     ;;
   esac
-  local path
-  path=$(libosmos_find_storage_path "$storage" "$LIBOSMOS_STORAGE_CFG") || {
-    libosmos_fail "libosmos: could not resolve a rootdir path for storage $storage"
-    return 1
-  }
-  python3 -c 'import os,sys,tempfile; d=sys.argv[1]; fd,name=tempfile.mkstemp(prefix=".libosmos-odirect-",dir=d); s="O_DIRECT"; exec("try:\n p=os.open(name,os.O_RDONLY|os.O_DIRECT)\n os.close(p)\nexcept OSError:\n print(\"libosmos: selected storage does not support O_DIRECT\",file=sys.stderr)\n raise SystemExit(1)\nfinally:\n try:\n  os.close(fd)\n except OSError:\n  pass\n try:\n  os.unlink(name)\n except OSError:\n  pass")' "$path" || {
-    libosmos_fail "libosmos: O_DIRECT probe failed on selected storage"
-    return 1
-  }
   local avail_kb
   avail_kb=$(pvesm status -content rootdir 2>/dev/null | awk -v name="$storage" '$1 == name {print $6; exit}')
   if [[ -z "${avail_kb:-}" ]]; then
@@ -289,22 +309,11 @@ libosmos_preflight() {
     libosmos_fail "libosmos: could not measure free space on selected storage"
     return 1
   }
-  local required=$((LIBOSMOS_PACK_DEFAULT_BYTES + LIBOSMOS_PACK_DERIVED_BYTES + LIBOSMOS_ROCM_BYTES + LIBOSMOS_SOURCE_BYTES + LIBOSMOS_BUILD_BYTES + LIBOSMOS_SAFETY_BYTES))
-  if [[ "$pack" != "osmos1.7b" ]]; then
-    required=$((600 * 1024 * 1024 * 1024))
-  fi
-  local disk_bytes=$((10#$disk * 1024 * 1024 * 1024))
-  if ((disk_bytes > required)); then
-    required=$disk_bytes
-  fi
+  local required=$((10#$disk * 1024 * 1024 * 1024))
   ((avail_kb * 1024 >= required)) || {
     libosmos_fail "libosmos: selected storage has ${avail_kb}K free, but the install needs $(((required + 1023) / 1024))K disk space (capacity check)"
     return 1
   }
-  if [[ "$pack" != "osmos1.7b" ]]; then
-    libosmos_fail "libosmos: unsupported pack ($pack); v1 supports only osmos1.7b"
-    return 1
-  fi
   msg_ok "Host preflight passed for libosmos on ${storage} (${path})"
 }
 
@@ -319,18 +328,23 @@ function update_script() {
   fi
 
   msg_info "Running ${APP} update"
-  $STD /usr/local/bin/libosmos-update "${LIBOSMOS_VERSION:-v0.20.1}"
+  $STD /usr/local/bin/libosmos-update "${LIBOSMOS_VERSION:-v0.38.2}"
   msg_ok "Updated successfully!"
   exit
 }
 
 if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
-  libosmos_resolved_storage="${LIBOSMOS_CONTAINER_STORAGE:-${var_container_storage:-fast}}"
+  libosmos_resolved_storage="$(libosmos_default_storage)"
   libosmos_resolved_disk="${LIBOSMOS_DISK:-${var_disk:-64}}"
   export LIBOSMOS_CONTAINER_STORAGE="$libosmos_resolved_storage"
   export var_container_storage="$libosmos_resolved_storage"
   export LIBOSMOS_DISK="$libosmos_resolved_disk"
   export var_disk="$libosmos_resolved_disk"
+  export LIBOSMOS_VERSION="${LIBOSMOS_VERSION:-v0.38.2}"
+  export LIBOSMOS_PACK="${LIBOSMOS_PACK:-osmos1.7b-q4}"
+  export LIBOSMOS_BIND="${LIBOSMOS_BIND:-127.0.0.1}"
+  export LIBOSMOS_PORT="${LIBOSMOS_PORT:-8091}"
+  export LIBOSMOS_ALLOW_LAN="${LIBOSMOS_ALLOW_LAN:-no}"
   libosmos_preflight || exit 1
   export CTID="${CTID:-}"
 

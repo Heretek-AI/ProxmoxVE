@@ -107,6 +107,10 @@ _HARDWARE_PATTERNS = (
         "hardware_requirement",
         re.compile(r"(?i)(?:requires? (?:an? )?(?:GPU|NPU|XDNA)|hardware (?:acceleration|passthrough) (?:is )?required)"),
     ),
+    (
+        "no_usable_gpu",
+        re.compile(r"(?i)no graphics card that [^\n]+ can use was found|needs an NVIDIA or AMD graphics card"),
+    ),
 )
 
 _NOT_FOUND_PATTERNS = (
@@ -270,12 +274,20 @@ def analyze_failure(
 
     if timed_out or exit_code in (124, 137):
         return Classification(FAIL_TIMEOUT, "timeout budget exceeded", "timeout")
+
+    window, diag_footer = _extract_failure_window(log_text or "")
+
     if probe_failed:
+        found_hw = _first_match(window, _HARDWARE_PATTERNS) or _first_match(diag_footer, _HARDWARE_PATTERNS)
+        if found_hw:
+            return Classification(
+                FAIL_HARDWARE,
+                "required hardware is unavailable on the test shard",
+                found_hw[0],
+            )
         return Classification(FAIL_PROBE, "service or port probe failed", "probe")
     if exit_code == 0 and (install_rc in (None, 0)) and (update_rc in (None, 0)):
         return Classification(PASS, "all phases succeeded")
-
-    window, diag_footer = _extract_failure_window(log_text or "")
 
     found_rate = _first_match(window, _RATE_LIMIT_PATTERNS)
     if found_rate:
@@ -322,6 +334,13 @@ def analyze_failure(
 
     # Only fall back to diagnostics footer if no earlier failure signature existed.
     if diag_footer:
+        found_diag_hw = _first_match(diag_footer, _HARDWARE_PATTERNS)
+        if found_diag_hw:
+            return Classification(
+                FAIL_HARDWARE,
+                "required hardware is unavailable on the test shard",
+                found_diag_hw[0],
+            )
         found_diag_systemd = _first_match(diag_footer, _SYSTEMD_PATTERNS)
         if found_diag_systemd:
             return Classification(FAIL_SYSTEMD, "systemd service failed to start", found_diag_systemd[0])

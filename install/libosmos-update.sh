@@ -127,7 +127,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
     case "$version" in
     v0.38.2) pin="d3ed282f6bcb9d6c20243a60be221db806975dae9d6ae4754bd7ddaad9ac0ff8" ;;
     *)
-      pin="$(curl -fsSL "https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/checksums.txt" | awk -v f="osmos-${version#v}.tar.gz" '$2 == f {print $1; exit}')"
+      pin="$(curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/checksums.txt" | awk -v f="osmos-${version#v}.tar.gz" '$2 == f {print $1; exit}')"
       [[ -n "$pin" ]] || {
         printf 'ERROR: could not resolve SHA256 checksum for %s\n' "$version" >&2
         exit 1
@@ -210,11 +210,9 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   available_kib="$(df -k "$container" | awk 'NR == 2 {print $4}')"
   libosmos_required_bytes=$((12 * 1024 * 1024 * 1024))
   manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
-  if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
-      printf 'ERROR: unknown pack %s\n' "$pack" >&2
-      exit 1
-    fi
+  if [[ -n "$manifest_path" && -f "$manifest_path" ]] && ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
+    printf 'ERROR: unknown pack %s\n' "$pack" >&2
+    exit 1
   fi
   libosmos_required_kib=$(((libosmos_required_bytes + 1023) / 1024))
   if ((available_kib < libosmos_required_kib)); then
@@ -223,7 +221,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   fi
 
   mkdir -p "$root/downloads" "$release"
-  curl -fsSL -o "$archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
   printf '%s  %s\n' "$pin" "$archive" | sha256sum --check
   tar -xzf "$archive" -C "$release" --strip-components=1
   if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$release/tools/install/packs.json" "$pack"; then

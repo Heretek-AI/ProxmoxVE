@@ -156,11 +156,9 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
 
   # Selected release manifest schema: tools/install/packs.json lists valid packs.
   manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
-  if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
-      printf 'ERROR: unknown pack %s (not in %s)\n' "$pack" "$manifest_path" >&2
-      exit 1
-    fi
+  if [[ -n "$manifest_path" && -f "$manifest_path" ]] && ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
+    printf 'ERROR: unknown pack %s (not in %s)\n' "$pack" "$manifest_path" >&2
+    exit 1
   fi
 
   mkdir -p "$root/downloads" "$root/models" "$container/etc/systemd/system"
@@ -190,7 +188,7 @@ finally:
 
   if [[ -z "${ROCM_TARBALL_URL:-}" ]]; then
     rocm_index="${ROCM_TARBALL_INDEX_URL:-https://nightly.repo.amd.com/rocm/core/tarball/}"
-    rocm_filename="$(curl -fsSL "$rocm_index" | grep -oE 'therock-dist-linux-gfx1151-[0-9][^"<]+\.tar\.gz' | sort -u | tail -n 1)"
+    rocm_filename="$(curl -fsSL --proto '=https' --tlsv1.2 "$rocm_index" | grep -oE 'therock-dist-linux-gfx1151-[0-9][^"<]+\.tar\.gz' | sort -u | tail -n 1)"
     [[ -n "$rocm_filename" ]] || {
       printf 'ERROR: could not resolve latest gfx1151 ROCm tarball from %s\n' "$rocm_index" >&2
       exit 1
@@ -199,7 +197,7 @@ finally:
   else
     rocm_tarball_url="$ROCM_TARBALL_URL"
   fi
-  curl -fsSL -o "$rocm_archive" "$rocm_tarball_url"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$rocm_archive" "$rocm_tarball_url"
   if [[ -n "$rocm_sha" ]]; then
     printf '%s  %s\n' "$rocm_sha" "$rocm_archive" | sha256sum --check
   fi
@@ -207,9 +205,9 @@ finally:
   tar -xzf "$rocm_archive" -C "$rocm_dir" --strip-components=1
   rm -f "$rocm_archive"
 
-  curl -fsSL -o "$source_archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$source_archive" "${LIBOSMOS_ARCHIVE_URL:-https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/osmos-${version#v}.tar.gz}"
   if [[ "$version" != "v0.38.2" && -z "${LIBOSMOS_SHA256:-}" ]]; then
-    libosmos_sha="$(curl -fsSL "https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/checksums.txt" | awk -v f="osmos-${version#v}.tar.gz" '$2 == f {print $1; exit}')"
+    libosmos_sha="$(curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/mrsirg97-rgb/libosmos/releases/download/${version}/checksums.txt" | awk -v f="osmos-${version#v}.tar.gz" '$2 == f {print $1; exit}')"
   fi
   printf '%s  %s\n' "$libosmos_sha" "$source_archive" | sha256sum --check
   mkdir -p "$staging"
@@ -268,12 +266,12 @@ WantedBy=multi-user.target
 EOF
   mkdir -p "$container/usr/local/bin"
   libosmos_update_url="${LIBOSMOS_UPDATE_URL:-${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/install/libosmos-update.sh}"
-  libosmos_update_sha="${LIBOSMOS_UPDATE_SHA256:-28c6081674d096c5ba3509c60dee0439fb39526025b6f0f490df04d62ccfc539}"
+  libosmos_update_sha="${LIBOSMOS_UPDATE_SHA256:-e04a5b4c027d4ca858b63c336eefef4b1e4f09e807b862949b12ad2600b04e5b}"
   if [[ -n "${LIBOSMOS_UPDATE_URL+x}" && -z "${LIBOSMOS_UPDATE_SHA256+x}" ]]; then
     printf 'ERROR: LIBOSMOS_UPDATE_URL override requires LIBOSMOS_UPDATE_SHA256\n' >&2
     exit 1
   fi
-  if curl -fsSL -o "$container/usr/local/bin/libosmos-update" "$libosmos_update_url"; then
+  if curl -fsSL --proto '=https' --tlsv1.2 -o "$container/usr/local/bin/libosmos-update" "$libosmos_update_url"; then
     printf '%s  %s\n' "$libosmos_update_sha" "$container/usr/local/bin/libosmos-update" | sha256sum --check
     chmod 0755 "$container/usr/local/bin/libosmos-update"
   fi

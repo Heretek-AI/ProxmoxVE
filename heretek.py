@@ -9,6 +9,7 @@ Run it as root on the Proxmox host. An app is one folder in apps/: app.toml says
 what to download and how to run it, files/ holds its first settings.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import re
@@ -82,7 +83,7 @@ def run(*command, quiet=False):
     done = subprocess.run(command, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL if quiet else None, check=False)
     if done.returncode:
-        raise AppError(f"failed: {shlex.join(command)}")
+        raise AppError(f"this failed: {shlex.join(command[:3])}")
     return done.stdout.strip()
 
 
@@ -115,18 +116,18 @@ def answers(ip, check):
     if kind == "http":
         with urllib.request.urlopen(f"http://{ip}:{rest}", timeout=5) as reply:
             return reply.status < 400
-    # A question for example.com; the reply must carry our id, no error and an answer.
+    # A question for example.com; the reply must repeat it, with our id, no error and an answer.
     question = b"HT\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(5)
         sock.sendto(question, (ip, int(rest)))
         reply = sock.recv(4096)
-    return reply[:2] == b"HT" and reply[3] & 15 == 0 and reply[6:8] != b"\0\0"
+    return len(reply) > len(question) and reply[:2] == b"HT" and reply[3] & 15 == 0 and reply[6:8] != b"\0\0"
 
 
-def is_up(ctid, app, seconds=60):
+def is_up(ctid, check, seconds=60):
     """Wait for the app to answer."""
-    return bool(wait(seconds, lambda: (ip := address(ctid)) and answers(ip, app["check"])))
+    return bool(wait(seconds, lambda: (ip := address(ctid)) and answers(ip, check)))
 
 
 def download(app, folder):
@@ -153,32 +154,39 @@ def deploy(ctid, app):
             for file in filter(Path.is_file, (APPS / name / "files").rglob("*")):
                 tar.add(file, arcname=file.relative_to(APPS / name / "files"))
         run("pct", "push", str(ctid), str(files), "/root/files.tar")
-    data = " ".join(app["data"])
-    # --skip-old-files: settings that exist are the owner's and stay as they are.
     inside(ctid, f"""
         id {name} >/dev/null 2>&1 || useradd --system --user-group --home-dir / --shell /usr/sbin/nologin {name}
         rm -rf /opt/{name}/{version}
-        mkdir -p /opt/{name}/{version} {data}
+        mkdir -p /opt/{name}/{version} {" ".join(app["data"])}
         tar -xzf /root/app.tar.gz -C /opt/{name}/{version} --strip-components=1 --no-same-owner
-        tar -xf /root/files.tar -C / --skip-old-files --no-same-owner
-        chown -R {name}: {data}
-        rm /root/app.tar.gz /root/files.tar
+        rm /root/app.tar.gz
     """)
 
 
 def switch(ctid, app):
     """Start the version that deploy() put in place."""
-    name = app["name"]
-    unit = UNIT.format(title=app["title"], name=name, command=app["command"], data=" ".join(app["data"]))
-    state = json.dumps({"app": name, "version": app["version"]})
+    name, data = app["name"], " ".join(app["data"])
+    unit = UNIT.format(title=app["title"], name=name, command=app["command"], data=data)
+    state = json.dumps({"app": name, "version": app["version"], "check": app["check"]})
+    # --skip-old-files: settings that exist are the owner's and stay as they are.
     inside(ctid, f"""
+        tar -xf /root/files.tar -C / --skip-old-files --no-same-owner
+        chown -R {name}: {data}
+        rm /root/files.tar
         ln -sfn {app['version']} /opt/{name}/current
         printf %s {shlex.quote(unit)} >/etc/systemd/system/{name}.service
-        printf %s {shlex.quote(state)} >{STATE}
         systemctl daemon-reload
         systemctl enable -q {name}
         systemctl restart {name}
+        printf %s {shlex.quote(state)} >{STATE}
     """)
+
+
+def must_answer(ctid, app):
+    """Fail, and show the app's log, unless the app answers."""
+    if not is_up(ctid, app["check"]):
+        print(inside(ctid, f"journalctl -u {app['name']} --no-pager | tail -n 40"))
+        raise AppError(f"{app['title']} {app['version']} does not answer")
 
 
 def template():
@@ -206,9 +214,7 @@ def install(name, storage, bridge):
             raise AppError(f"the container got no network address from {bridge}")
         deploy(ctid, app)
         switch(ctid, app)
-        if not is_up(ctid, app):
-            print(inside(ctid, f"journalctl -u {name} --no-pager | tail -n 40"))
-            raise AppError(f"{app['title']} was installed but does not answer")
+        must_answer(ctid, app)
     except BaseException:
         subprocess.run(["pct", "stop", ctid], check=False)
         subprocess.run(["pct", "destroy", ctid], check=False)
@@ -225,46 +231,57 @@ def installed(ctid):
 
 
 def update(ctid):
-    """Update one container. If the new version does not answer, put the old one back."""
-    old = installed(ctid)
-    app = load(old["app"])
-    name = app["name"]
-    if old["version"] == app["version"]:
-        print(f"{ctid}: {app['title']} {app['version']} is the newest version")
-        return
-    print(f"{ctid}: updating {app['title']} from {old['version']} to {app['version']}")
-    deploy(ctid, app)
-    backup, data = f"/var/backups/{name}.tar", " ".join(folder[1:] for folder in app["data"])
-    inside(ctid, f"""
-        systemctl stop {name}
-        cp /etc/systemd/system/{name}.service {STATE} /opt/{name}/
-        tar -C / -cf {backup} {data}
-    """)
-    switch(ctid, app)
-    if is_up(ctid, app):
-        inside(ctid, f"find /opt/{name} -mindepth 1 -maxdepth 1 -type d ! -name {app['version']} -exec rm -rf {{}} +")
+    """Update one container, one update at a time."""
+    with open(f"/run/heretek-{ctid}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        old = installed(ctid)
+        app = load(old["app"])
+        if old["version"] == app["version"]:
+            print(f"{ctid}: {app['title']} {app['version']} is the newest version")
+            return
+        print(f"{ctid}: updating {app['title']} from {old['version']} to {app['version']}")
+        replace(ctid, old, app)
         print(f"{ctid}: done")
-        return
-    print(inside(ctid, f"journalctl -u {name} --no-pager | tail -n 40"))
-    inside(ctid, f"""
-        systemctl stop {name}
-        cd / && rm -rf {data} && tar -xf {backup}
-        ln -sfn {old['version']} /opt/{name}/current
-        cp /opt/{name}/{name}.service /etc/systemd/system/
-        cp /opt/{name}/{Path(STATE).name} {STATE}
-        systemctl daemon-reload
-        systemctl start {name}
-    """)
-    back = "is running again" if is_up(ctid, app) else "does not answer either"
-    raise AppError(f"{app['title']} {app['version']} did not answer. The old version was put back and {back}")
+
+
+def replace(ctid, old, app):
+    """Switch to the new version. If anything goes wrong, put the old one back."""
+    name, backup = app["name"], f"/var/backups/{app['name']}.tar"
+    data = " ".join(folder[1:] for folder in app["data"])
+    deploy(ctid, app)
+    inside(ctid, f"rm -f {backup}")
+    try:
+        # The backup gets its name once it is complete, so half a backup is never restored.
+        inside(ctid, f"""
+            systemctl stop {name}
+            tar -C / -cf {backup}.part {data} opt/{name}/current etc/systemd/system/{name}.service {STATE[1:]}
+            mv {backup}.part {backup}
+        """)
+        switch(ctid, app)
+        must_answer(ctid, app)
+    except BaseException as error:
+        inside(ctid, f"""
+            if [ -f {backup} ]; then
+                systemctl stop {name}
+                cd /
+                rm -rf {data} opt/{name}/current
+                tar -xf {backup}
+                systemctl daemon-reload
+            fi
+            rm -rf /opt/{name}/{app['version']}
+            systemctl start {name}
+        """)
+        back = "is running again" if is_up(ctid, old["check"]) else "does not answer either"
+        raise AppError(f"the update failed ({error}). The old version was put back and {back}") from error
+    inside(ctid, f"find /opt/{name} -mindepth 1 -maxdepth 1 -type d ! -name {app['version']} -exec rm -rf {{}} +")
 
 
 def check(ctid):
     """Say whether the app in a container answers."""
-    app = load(installed(ctid)["app"])
-    if not is_up(ctid, app, seconds=30):
-        raise AppError(f"{ctid}: {app['title']} does not answer")
-    print(f"{ctid}: {app['title']} answers at {address(ctid)}")
+    app = installed(ctid)
+    if not is_up(ctid, app["check"], seconds=30):
+        raise AppError(f"{ctid}: {app['app']} does not answer")
+    print(f"{ctid}: {app['app']} {app['version']} answers at {address(ctid)}")
 
 
 def main():

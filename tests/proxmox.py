@@ -1,7 +1,7 @@
 """Tests heretek.py on a real, throwaway Proxmox VE. Needs root on one: never run it on a Proxmox you use.
 
-It installs a stand-in app, updates it, restarts it, and then offers a version that
-damages the app's data and never starts. The old version and its data must come back.
+It installs a stand-in app, updates it, restarts it, and then breaks updates in three
+ways. The old version, its settings and its data must come back each time.
 """
 import subprocess
 import sys
@@ -68,6 +68,22 @@ def expect(what, found, wanted):
     print(f"ok: {what}")
 
 
+def refuse(what, ctid):
+    """Update to a version that fails, and expect everything to be as it was, and running."""
+    look = "cat /etc/heretek.json /etc/demo/* /etc/systemd/system/demo.service; ls /etc/demo /opt/demo; readlink /opt/demo/current"
+    before, log = heretek.inside(ctid, look), heretek.inside(ctid, "cat /var/lib/demo/log")
+    try:
+        heretek.update(ctid)
+    except heretek.AppError as error:
+        expect(f"{what}: it says what happened", "The old version was put back and is running again" in str(error), True)
+    else:
+        sys.exit(f"FAILED {what}: reported as fine")
+    expect(f"{what}: the old version answers", page(ctid), "2 mine")
+    expect(f"{what}: settings and program are as before", heretek.inside(ctid, look), before)
+    # Version 2 adds one line each time it starts.
+    expect(f"{what}: the old data is back", heretek.inside(ctid, "cat /var/lib/demo/log"), log + "\n2")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = heretek.APPS = Path(tmp)
@@ -87,17 +103,22 @@ def main():
         heretek.check(ctid)
         expect("the app is back after a restart", page(ctid), "2 mine")
 
-        before = heretek.inside(ctid, "cat /var/lib/demo/log")
         offer(folder, "3")
-        try:
-            heretek.update(ctid)
-        except heretek.AppError as error:
-            expect("a broken update says what happened", "The old version was put back and is running again" in str(error), True)
-        else:
-            sys.exit("FAILED: a broken update was reported as fine")
-        expect("the old version is back", page(ctid), "2 mine")
-        expect("the old data is back", heretek.inside(ctid, "cat /var/lib/demo/log"), before + "\n2")
-        expect("the container says it holds the old version", heretek.installed(ctid)["version"], "2")
+        (folder / "demo/files/etc/demo/new-in-3").write_text("new")
+        refuse("a version that damages data and never starts", ctid)
+
+        heretek.inside(ctid, "mkdir /var/backups/demo.tar.part")
+        refuse("a backup that fails", ctid)
+        heretek.inside(ctid, "rmdir /var/backups/demo.tar.part")
+
+        switch = heretek.switch
+
+        def interrupted(*args):
+            switch(*args)
+            raise KeyboardInterrupt
+        heretek.switch = interrupted
+        refuse("an update that is interrupted", ctid)
+        heretek.switch = switch
 
         try:
             heretek.install("demo", "local", "vmbr0")

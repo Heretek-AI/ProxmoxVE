@@ -3,9 +3,9 @@ title = "libosmos"
 summary = "A fast AI model server for AMD Strix Halo, with an OpenAI and Anthropic API."
 homepage = "https://github.com/mrsirg97-rgb/libosmos"
 
-version = "0.39.1-2"
+version = "0.39.1-3"
 url = "https://github.com/Heretek-AI/builds/releases/download/libosmos-{version}/libosmos-{version}-linux-x86_64-gfx1151.tar.gz"
-sha256 = "8aac0e6e102b486b7724240223a1ac936fd340d9a4c02f88096efd2e95ea90ac"
+sha256 = "d17fc3d7f82c3b287116000eb322033ca2bd9d6965c6cc44af74c62bbc025bce"
 
 cores = 4
 memory = 8192  # MB

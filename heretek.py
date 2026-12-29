@@ -149,8 +149,9 @@ def deploy(ctid, app):
         run("pct", "push", str(ctid), str(download(app, tmp)), "/root/app.tar.gz")
         files = Path(tmp) / "files.tar"
         with tarfile.open(files, "w") as tar:
-            if (APPS / name / "files").is_dir():
-                tar.add(APPS / name / "files", arcname=".")
+            # Files only: folders that exist keep their owner and permissions.
+            for file in filter(Path.is_file, (APPS / name / "files").rglob("*")):
+                tar.add(file, arcname=file.relative_to(APPS / name / "files"))
         run("pct", "push", str(ctid), str(files), "/root/files.tar")
     data = " ".join(app["data"])
     # --skip-old-files: settings that exist are the owner's and stay as they are.
@@ -159,7 +160,7 @@ def deploy(ctid, app):
         rm -rf /opt/{name}/{version}
         mkdir -p /opt/{name}/{version} {data}
         tar -xzf /root/app.tar.gz -C /opt/{name}/{version} --strip-components=1 --no-same-owner
-        tar -xf /root/files.tar -C / --skip-old-files --no-same-owner --no-overwrite-dir
+        tar -xf /root/files.tar -C / --skip-old-files --no-same-owner
         chown -R {name}: {data}
         rm /root/app.tar.gz /root/files.tar
     """)

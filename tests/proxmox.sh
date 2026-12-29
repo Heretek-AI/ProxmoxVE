@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What .github/workflows/proxmox-test.yml runs on a throwaway Proxmox VE.
 set -euo pipefail
+export PYTHONUNBUFFERED=1  # keep our messages and the errors in order
 
 python3 tests/proxmox.py
 

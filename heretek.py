@@ -27,6 +27,7 @@ from pathlib import Path
 
 APPS = Path(__file__).resolve().parent / "apps"
 STATE = "/etc/heretek.json"  # inside the container: which app and version it holds
+CRASHES = 5  # after this many restarts in a row, an app that was just started is given up
 GPU = ("/dev/kfd", "/dev/dri/renderD128")
 REQUIRED = {"name", "title", "summary", "homepage", "version", "url", "sha256",
             "cores", "memory", "disk", "command", "data", "check"}
@@ -150,6 +151,12 @@ def download(app, folder):
     return target
 
 
+def private(entry):
+    """Settings may hold passwords, so only the app itself may read them."""
+    entry.mode = 0o600
+    return entry
+
+
 def deploy(ctid, app):
     """Put this version next to the old one. Nothing running changes."""
     name, version = app["name"], app["version"]
@@ -159,7 +166,7 @@ def deploy(ctid, app):
         with tarfile.open(files, "w") as tar:
             # Files only: folders that exist keep their owner and permissions.
             for file in filter(Path.is_file, (APPS / name / "files").rglob("*")):
-                tar.add(file, arcname=file.relative_to(APPS / name / "files"))
+                tar.add(file, arcname=file.relative_to(APPS / name / "files"), filter=private)
         run("pct", "push", str(ctid), str(files), "/root/files.tar")
     inside(ctid, f"""
         id {name} >/dev/null 2>&1 || useradd --system --user-group --home-dir / --shell /usr/sbin/nologin {name}
@@ -201,9 +208,20 @@ def switch(ctid, app):
 
 def must_answer(ctid, app):
     """Fail, and show the app's log, unless the app answers."""
-    if not is_up(ctid, app["check"], app["patience"]):
-        print(inside(ctid, f"journalctl -u {app['name']} --no-pager | tail -n 40"))
-        raise AppError(f"{app['title']} {app['version']} does not answer")
+    name = app["name"]
+
+    def outcome():
+        if int(inside(ctid, f"systemctl show -P NRestarts {name}", quiet=True)) >= CRASHES:
+            return "keeps crashing"
+        return is_up(ctid, app["check"], seconds=1) and "answers"
+
+    result = wait(app["patience"], outcome) or "does not answer"
+    if result != "answers":
+        # From the moment switch() wrote the service. The first error is the one that explains the rest.
+        log = inside(ctid, f"journalctl -u {name} --no-pager --since=@$(stat -c %Y /etc/systemd/system/{name}.service)")
+        lines = log.splitlines()
+        print("\n".join(lines if len(lines) <= 60 else [*lines[:40], "[...]", *lines[-20:]]))
+        raise AppError(f"{app['title']} {app['version']} {result}")
 
 
 def template():
@@ -277,6 +295,7 @@ def replace(ctid, old, app):
         # The backup gets its name once it is complete, so half a backup is never restored.
         inside(ctid, f"""
             systemctl stop {name}
+            umask 077
             tar -C / -cf {backup}.part {data} opt/{name}/current etc/systemd/system/{name}.service {STATE[1:]}
             mv {backup}.part {backup}
         """)

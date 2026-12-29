@@ -8,8 +8,8 @@ url = "https://github.com/Heretek-AI/builds/releases/download/libosmos-{version}
 sha256 = "d17fc3d7f82c3b287116000eb322033ca2bd9d6965c6cc44af74c62bbc025bce"
 
 cores = 4
-memory = 8192  # MB
-disk = 64      # GB, mostly for models
+memory = 16384  # MB; libosmos itself leaves 8 GB of it free
+disk = 64       # GB, mostly for models
 gpu = true
 packages = ["python3"]
 

@@ -72,14 +72,15 @@ def expect(what, found, wanted):
     print(f"ok: {what}")
 
 
-def refuse(what, ctid):
+def refuse(what, ctid, why=""):
     """Update to a version that fails, and expect everything to be as it was, and running."""
     look = "cat /etc/heretek.json /etc/demo/* /etc/systemd/system/demo.service; ls /etc/demo /opt/demo; readlink /opt/demo/current"
     before, log = heretek.inside(ctid, look), heretek.inside(ctid, "cat /var/lib/demo/log")
     try:
         heretek.update(ctid)
     except heretek.AppError as error:
-        expect(f"{what}: it says what happened", "The old version was put back and is running again" in str(error), True)
+        said = why in str(error) and "The old version was put back and is running again" in str(error)
+        expect(f"{what}: it says what happened", said, True)
     else:
         sys.exit(f"FAILED {what}: reported as fine")
     expect(f"{what}: the old version answers", page(ctid), "2 mine")
@@ -98,6 +99,7 @@ def main():
 
         key = heretek.inside(ctid, "cat /etc/demo/env")
         expect("a new app gets a key of its own", len(key) == len("KEY=") + 48 and "SECRET" not in key, True)
+        expect("only the app may read its key", heretek.inside(ctid, "stat -c '%a %U' /etc/demo/env"), "600 demo")
         expect("packages are installed", heretek.inside(ctid, "tree --version | cut -c1-4"), "tree")
 
         heretek.inside(ctid, "printf mine >/etc/demo/greeting")
@@ -106,6 +108,7 @@ def main():
         expect("an update keeps the owner's settings", page(ctid), "2 mine")
         expect("an update keeps the key", heretek.inside(ctid, "cat /etc/demo/env"), key)
         expect("an update keeps the cache", heretek.inside(ctid, "cat /var/lib/demo-cache/log"), "ready\nready")
+        expect("only root may read the backup", heretek.inside(ctid, "stat -c '%a %U' /var/backups/demo.tar"), "600 root")
         expect("an update removes the old version", heretek.inside(ctid, "ls /opt/demo | grep -v '[.]'"), "2\ncurrent")
         heretek.update(ctid)
 
@@ -115,7 +118,7 @@ def main():
 
         offer(folder, "3")
         (folder / "demo/files/etc/demo/new-in-3").write_text("new")
-        refuse("a version that damages data and never starts", ctid)
+        refuse("a version that damages data and never starts", ctid, "keeps crashing")
 
         heretek.inside(ctid, "mkdir /var/backups/demo.tar.part")
         refuse("a backup that fails", ctid)

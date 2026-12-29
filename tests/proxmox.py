@@ -25,7 +25,10 @@ cores = 1
 memory = 256
 disk = 2
 command = "/opt/demo/current/bin/demo"
+prepare = "/bin/sh -c 'test -n \\"${{KEY}}\\" && echo ready >>/var/lib/demo-cache/log'"
 data = ["/etc/demo", "/var/lib/demo"]
+cache = ["/var/lib/demo-cache"]
+packages = ["tree"]
 check = "http:8080/"
 """
 SERVER = r"""#!/usr/bin/perl
@@ -43,6 +46,7 @@ def offer(folder, version):
     app = folder / "demo"
     (app / "files/etc/demo").mkdir(parents=True, exist_ok=True)
     (app / "files/etc/demo/greeting").write_text("default")
+    (app / "files/etc/demo/env").write_text("KEY=@SECRET@")
     (app / "app.toml").write_text(RECIPE.format(version=version, zeros="0" * 64))
     program = folder / "tree/demo/bin/demo"
     program.parent.mkdir(parents=True, exist_ok=True)
@@ -92,10 +96,16 @@ def main():
         ctid = 100
         expect("a new app answers with its first settings", page(ctid), "1 default")
 
+        key = heretek.inside(ctid, "cat /etc/demo/env")
+        expect("a new app gets a key of its own", len(key) == len("KEY=") + 48 and "SECRET" not in key, True)
+        expect("packages are installed", heretek.inside(ctid, "command -v tree"), "/usr/bin/tree")
+
         heretek.inside(ctid, "printf mine >/etc/demo/greeting")
         offer(folder, "2")
         heretek.update(ctid)
         expect("an update keeps the owner's settings", page(ctid), "2 mine")
+        expect("an update keeps the key", heretek.inside(ctid, "cat /etc/demo/env"), key)
+        expect("an update keeps the cache", heretek.inside(ctid, "cat /var/lib/demo-cache/log"), "ready\nready")
         expect("an update removes the old version", heretek.inside(ctid, "ls /opt/demo | grep -v '[.]'"), "2\ncurrent")
         heretek.update(ctid)
 

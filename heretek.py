@@ -26,8 +26,10 @@ from pathlib import Path
 
 APPS = Path(__file__).resolve().parent / "apps"
 STATE = "/etc/heretek.json"  # inside the container: which app and version it holds
+GPU = ("/dev/kfd", "/dev/dri/renderD128")
 REQUIRED = {"name", "title", "summary", "homepage", "version", "url", "sha256",
             "cores", "memory", "disk", "command", "data", "check"}
+OPTIONAL = {"packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
 UNIT = """\
 [Unit]
 Description={title}
@@ -36,7 +38,8 @@ After=network-online.target
 
 [Service]
 User={name}
-ExecStart={command}
+EnvironmentFile=-/etc/{name}/env
+{prepare}ExecStart={command}
 Restart=on-failure
 RestartSec=5
 AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -62,6 +65,9 @@ def load(name):
     app = tomllib.loads(path.read_text())
     if missing := REQUIRED - app.keys():
         raise AppError(f"{path}: missing {', '.join(sorted(missing))}")
+    if unknown := app.keys() - REQUIRED - OPTIONAL.keys():
+        raise AppError(f"{path}: unknown {', '.join(sorted(unknown))}")
+    app = OPTIONAL | app
     if app["name"] != name:
         raise AppError(f"{path}: name must be {name!r}")
     if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", app["version"]):
@@ -70,9 +76,9 @@ def load(name):
         raise AppError(f"{path}: sha256 must be 64 hexadecimal digits")
     if not app["url"].startswith("https://"):
         raise AppError(f"{path}: url must start with https://")
-    for folder in app["data"]:
+    for folder in app["data"] + app["cache"]:
         if not re.fullmatch(r"/(etc|var/lib)/[a-z0-9][a-z0-9-]*", folder):
-            raise AppError(f"{path}: data must be folders such as /etc/{name} or /var/lib/{name}")
+            raise AppError(f"{path}: data and cache must be folders such as /etc/{name} or /var/lib/{name}")
     if not re.fullmatch(r"dns:\d+|http:\d+/\S*", app["check"]):
         raise AppError(f"{path}: check must look like dns:53 or http:8080/")
     return app
@@ -157,34 +163,44 @@ def deploy(ctid, app):
     inside(ctid, f"""
         id {name} >/dev/null 2>&1 || useradd --system --user-group --home-dir / --shell /usr/sbin/nologin {name}
         rm -rf /opt/{name}/{version}
-        mkdir -p /opt/{name}/{version} {" ".join(app["data"])}
+        mkdir -p /opt/{name}/{version} {" ".join(app["data"] + app["cache"])}
         tar -xzf /root/app.tar.gz -C /opt/{name}/{version} --strip-components=1 --no-same-owner
         rm /root/app.tar.gz
     """)
+    if app["packages"]:
+        inside(ctid, f"""
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get -q update >/dev/null
+            apt-get -yq install --no-install-recommends {" ".join(app["packages"])} >/dev/null
+        """)
 
 
 def switch(ctid, app):
     """Start the version that deploy() put in place."""
     name, data = app["name"], " ".join(app["data"])
-    unit = UNIT.format(title=app["title"], name=name, command=app["command"], data=data)
+    prepare = f"TimeoutStartSec=infinity\nExecStartPre={app['prepare']}\n" if app["prepare"] else ""
+    unit = UNIT.format(title=app["title"], name=name, prepare=prepare, command=app["command"],
+                       data=" ".join(app["data"] + app["cache"]))
     state = json.dumps({"app": name, "version": app["version"], "check": app["check"]})
     # --skip-old-files: settings that exist are the owner's and stay as they are.
     inside(ctid, f"""
         tar -xf /root/files.tar -C / --skip-old-files --no-same-owner
+        grep -rl @SECRET@ {data} | xargs -r sed -i "s/@SECRET@/$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')/"
         chown -R {name}: {data}
+        chown {name}: {" ".join(app["data"] + app["cache"])}
         rm /root/files.tar
         ln -sfn {app['version']} /opt/{name}/current
         printf %s {shlex.quote(unit)} >/etc/systemd/system/{name}.service
         systemctl daemon-reload
         systemctl enable -q {name}
-        systemctl restart {name}
+        systemctl restart {name} || {{ journalctl -u {name} --no-pager | tail -n 40 >&2; exit 1; }}
         printf %s {shlex.quote(state)} >{STATE}
     """)
 
 
 def must_answer(ctid, app):
     """Fail, and show the app's log, unless the app answers."""
-    if not is_up(ctid, app["check"]):
+    if not is_up(ctid, app["check"], app["patience"]):
         print(inside(ctid, f"journalctl -u {app['name']} --no-pager | tail -n 40"))
         raise AppError(f"{app['title']} {app['version']} does not answer")
 
@@ -203,11 +219,17 @@ def template():
 def install(name, storage, bridge):
     """Make a container with the app in it, or leave nothing behind."""
     app = load(name)
+    gpu = []
+    if app["gpu"]:
+        if not all(Path(device).exists() for device in GPU):
+            raise AppError(f"{app['title']} needs an AMD graphics card, and this machine shows none ({' and '.join(GPU)})")
+        # The container holds only this app, so everyone in it may use the card.
+        gpu = [word for i, device in enumerate(GPU) for word in (f"--dev{i}", f"{device},mode=0666")]
     ctid = run("pvesh", "get", "/cluster/nextid")
     print(f"Installing {app['title']} {app['version']} in container {ctid}")
     run("pct", "create", ctid, template(), "--hostname", name, "--unprivileged", "1", "--features", "nesting=1",
         "--cores", str(app["cores"]), "--memory", str(app["memory"]), "--rootfs", f"{storage}:{app['disk']}",
-        "--net0", f"name=eth0,bridge={bridge},ip=dhcp", "--onboot", "1", "--tags", "heretek")
+        "--net0", f"name=eth0,bridge={bridge},ip=dhcp", "--onboot", "1", "--tags", "heretek", *gpu)
     try:
         run("pct", "start", ctid)
         if not wait(60, lambda: address(ctid)):
@@ -219,7 +241,7 @@ def install(name, storage, bridge):
         subprocess.run(["pct", "stop", ctid], check=False)
         subprocess.run(["pct", "destroy", ctid], check=False)
         raise
-    print(f"{app['title']} is running at {address(ctid)}")
+    print(f"{app['title']} is running at {address(ctid)}. Its settings are in {app['data'][0]}, in container {ctid}")
 
 
 def installed(ctid):
@@ -271,7 +293,7 @@ def replace(ctid, old, app):
             rm -rf /opt/{name}/{app['version']}
             systemctl start {name}
         """)
-        back = "is running again" if is_up(ctid, old["check"]) else "does not answer either"
+        back = "is running again" if is_up(ctid, old["check"], app["patience"]) else "does not answer either"
         raise AppError(f"the update failed ({error}). The old version was put back and {back}") from error
     inside(ctid, f"find /opt/{name} -mindepth 1 -maxdepth 1 -type d ! -name {app['version']} -exec rm -rf {{}} +")
 

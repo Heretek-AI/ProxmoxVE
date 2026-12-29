@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -281,7 +282,7 @@ def replace(ctid, old, app):
         """)
         switch(ctid, app)
         must_answer(ctid, app)
-    except BaseException as error:
+    except (Exception, KeyboardInterrupt) as error:
         inside(ctid, f"""
             if [ -f {backup} ]; then
                 systemctl stop {name}
@@ -317,6 +318,9 @@ def main():
     for action in ("update", "check"):
         commands.add_parser(action).add_argument("ctid", nargs="+", type=int)
     args = parser.parse_args()
+    # A lost connection or a shutdown is handled like Ctrl-C: what was started is undone.
+    for number in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(number, signal.default_int_handler)
     try:
         if args.action == "list":
             for path in sorted(APPS.glob("*/app.toml")):

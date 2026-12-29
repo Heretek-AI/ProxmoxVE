@@ -98,7 +98,7 @@ def main():
 
         key = heretek.inside(ctid, "cat /etc/demo/env")
         expect("a new app gets a key of its own", len(key) == len("KEY=") + 48 and "SECRET" not in key, True)
-        expect("packages are installed", heretek.inside(ctid, "command -v tree"), "/usr/bin/tree")
+        expect("packages are installed", heretek.inside(ctid, "tree --version | cut -c1-4"), "tree")
 
         heretek.inside(ctid, "printf mine >/etc/demo/greeting")
         offer(folder, "2")

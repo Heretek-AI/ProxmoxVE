@@ -1,3 +1,16 @@
 #!/usr/bin/env bash
 # What .github/workflows/proxmox-test.yml runs on a throwaway Proxmox VE.
-exec python3 tests/proxmox.py
+set -euo pipefail
+
+python3 tests/proxmox.py
+
+# Every real app: downloaded, installed, and still there after a restart.
+for recipe in apps/*/app.toml; do
+  app="$(basename "$(dirname "$recipe")")"
+  id="$(pvesh get /cluster/nextid)"
+  python3 heretek.py install "$app" --storage local
+  pct reboot "$id"
+  python3 heretek.py check "$id"
+  pct stop "$id"
+  pct destroy "$id"
+done

@@ -1,6 +1,7 @@
 name: Proxmox test
 
-# Installs, updates and breaks a stand-in app on a clean, throwaway Proxmox VE.
+# Installs, updates and breaks a stand-in app, then installs every real one, on a
+# clean, throwaway Proxmox VE.
 # Guide: https://github.com/Heretek-AI/.github/blob/main/docs/proxmox-test.md
 
 on:
@@ -19,6 +20,6 @@ concurrency:
 
 jobs:
   proxmox:
-    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@d5136bb34210efdbadf63dcee7194c8edc91de37 # main
+    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@3754394ef9bf7c28ca4bb3ca3cdb9fece3b38d67 # main
     with:
       test: tests/proxmox.sh

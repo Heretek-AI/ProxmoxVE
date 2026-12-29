@@ -5,7 +5,7 @@ export PYTHONUNBUFFERED=1  # keep our messages and the errors in order
 
 python3 tests/proxmox.py
 
-# Every real app: downloaded, installed, and still there after a restart.
+# Every real app: downloaded, installed, still there after a restart, and updated.
 for recipe in apps/*/app.toml; do
   app="$(basename "$(dirname "$recipe")")"
   if grep -q '^gpu = true' "$recipe" && [[ ! -e /dev/kfd ]]; then
@@ -16,6 +16,15 @@ for recipe in apps/*/app.toml; do
   id="$(pvesh get /cluster/nextid)"
   python3 heretek.py install "$app" --storage local
   pct reboot "$id"
+  python3 heretek.py check "$id"
+
+  # Rename what is installed to an older version, and update it to the real one.
+  pct exec "$id" -- sh -euc "
+    old=\$(readlink /opt/$app/current)
+    mv /opt/$app/\$old /opt/$app/older
+    ln -sfn older /opt/$app/current
+    sed -i \"s/\$old/older/\" /etc/heretek.json"
+  python3 heretek.py update "$id"
   python3 heretek.py check "$id"
   pct stop "$id"
   pct destroy "$id"

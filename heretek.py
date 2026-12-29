@@ -31,7 +31,9 @@ CRASHES = 5  # after this many restarts in a row, an app that was just started i
 GPU = ("/dev/kfd", "/dev/dri/renderD128")
 REQUIRED = {"name", "title", "summary", "homepage", "version", "url", "sha256",
             "cores", "memory", "disk", "command", "data", "check"}
-OPTIONAL = {"packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
+# An app with a compose.yaml runs as Docker containers, so it has nothing to download itself.
+COMPOSE = "/usr/bin/docker compose -p {name} -f /opt/{name}/current/compose.yaml --env-file /etc/{name}/env"
+OPTIONAL = {"compose": False, "packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
 UNIT = """\
 [Unit]
 Description={title}
@@ -39,7 +41,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-User={name}
+User={user}
 EnvironmentFile=-/etc/{name}/env
 {prepare}ExecStart={command}
 Restart=on-failure
@@ -65,6 +67,11 @@ def load(name):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) or not path.is_file():
         raise AppError(f"there is no app called {name!r}; see: heretek.py list")
     app = tomllib.loads(path.read_text())
+    app["compose"] = (APPS / name / "compose.yaml").is_file()
+    if app["compose"]:
+        compose = COMPOSE.format(name=name)
+        app |= {"packages": ["docker.io", "docker-cli", "docker-compose", *app.get("packages", [])], "url": "https://", "sha256": "0" * 64,
+                "prepare": f"{compose} pull -q", "command": f"{compose} up --no-color --remove-orphans"}
     if missing := REQUIRED - app.keys():
         raise AppError(f"{path}: missing {', '.join(sorted(missing))}")
     if unknown := app.keys() - REQUIRED - OPTIONAL.keys():
@@ -157,11 +164,20 @@ def private(entry):
     return entry
 
 
+def pack_compose(name, folder):
+    """The compose.yaml, in the shape of a download."""
+    target = Path(folder) / "app.tar.gz"
+    with tarfile.open(target, "w:gz") as tar:
+        tar.add(APPS / name / "compose.yaml", arcname=f"{name}/compose.yaml")
+    return target
+
+
 def deploy(ctid, app):
     """Put this version next to the old one. Nothing running changes."""
     name, version = app["name"], app["version"]
     with tempfile.TemporaryDirectory() as tmp:
-        run("pct", "push", str(ctid), str(download(app, tmp)), "/root/app.tar.gz")
+        program = pack_compose(name, tmp) if app["compose"] else download(app, tmp)
+        run("pct", "push", str(ctid), str(program), "/root/app.tar.gz")
         files = Path(tmp) / "files.tar"
         with tarfile.open(files, "w") as tar:
             # Files only: folders that exist keep their owner and permissions.
@@ -187,15 +203,21 @@ def switch(ctid, app):
     """Start the version that deploy() put in place."""
     name, data = app["name"], " ".join(app["data"])
     prepare = f"TimeoutStartSec=infinity\nExecStartPre={app['prepare']}\n" if app["prepare"] else ""
-    unit = UNIT.format(title=app["title"], name=name, prepare=prepare, command=app["command"],
+    # Docker's containers choose who owns their files, and only root may speak to Docker.
+    user = "root" if app["compose"] else name
+    owner = ":" if app["compose"] else f"chown -R {name}: {data}; chown {name}: {' '.join(app['data'] + app['cache'])}"
+    unit = UNIT.format(title=app["title"], name=name, user=user, prepare=prepare, command=app["command"],
                        data=" ".join(app["data"] + app["cache"]))
     state = json.dumps({"app": name, "version": app["version"], "check": app["check"]})
     # --skip-old-files: settings that exist are the owner's and stay as they are.
     inside(ctid, f"""
         tar -xf /root/files.tar -C / --skip-old-files --no-same-owner
-        grep -rl @SECRET@ {data} | xargs -r sed -i "s/@SECRET@/$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')/"
-        chown -R {name}: {data}
-        chown {name}: {" ".join(app["data"] + app["cache"])}
+        for file in $(grep -rlsF @SECRET@ /etc/{name}); do
+            while grep -qF @SECRET@ "$file"; do  # a new one for each
+                sed -i "0,/@SECRET@/s//$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')/" "$file"
+            done
+        done
+        {owner}
         rm /root/files.tar
         ln -sfn {app['version']} /opt/{name}/current
         printf %s {shlex.quote(unit)} >/etc/systemd/system/{name}.service
@@ -246,7 +268,8 @@ def install(name, storage, bridge):
         gpu = [word for i, device in enumerate(GPU) for word in (f"--dev{i}", f"{device},mode=0666")]
     ctid = run("pvesh", "get", "/cluster/nextid")
     print(f"Installing {app['title']} {app['version']} in container {ctid}")
-    run("pct", "create", ctid, template(), "--hostname", name, "--unprivileged", "1", "--features", "nesting=1",
+    run("pct", "create", ctid, template(), "--hostname", name, "--unprivileged", "1",
+        "--features", "nesting=1,keyctl=1" if app["compose"] else "nesting=1",
         "--cores", str(app["cores"]), "--memory", str(app["memory"]), "--rootfs", f"{storage}:{app['disk']}",
         "--net0", f"name=eth0,bridge={bridge},ip=dhcp", "--onboot", "1", "--tags", "heretek", *gpu)
     try:
@@ -316,6 +339,8 @@ def replace(ctid, old, app):
         back = "is running again" if is_up(ctid, old["check"], app["patience"]) else "does not answer either"
         raise AppError(f"the update failed ({error}). The old version was put back and {back}") from error
     inside(ctid, f"find /opt/{name} -mindepth 1 -maxdepth 1 -type d ! -name {app['version']} -exec rm -rf {{}} +")
+    if app["compose"]:
+        inside(ctid, "docker image prune -af >/dev/null")
 
 
 def check(ctid):

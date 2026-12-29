@@ -1,0 +1,6 @@
+# Made for this container. Changing the database password here does not change it in the database.
+DATABASE_PASSWORD=@SECRET@
+LOGIN_SECRET=@SECRET@
+
+# The address people open Blinko at. Only links in RSS feeds need it.
+ADDRESS=http://localhost:1111

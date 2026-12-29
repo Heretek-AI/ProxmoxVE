@@ -8,10 +8,25 @@ opted not to take on, imported and built here with a preserved Heretek frontend.
 - Architecture and live verification notes: [`docs/NOTES.md`](docs/NOTES.md)
 - Exact-SHA E2E dashboard: [`docs/STATUS.md`](docs/STATUS.md)
 
+## Install an app
+
+The new installer has a few apps so far. Each gets its own Debian 13 container. On your Proxmox host, as root:
+
+```sh
+git clone --depth 1 https://github.com/Heretek-AI/ProxmoxVE && cd ProxmoxVE
+python3 heretek.py list
+python3 heretek.py install hickory-dns
+```
+
+Later, `git pull && python3 heretek.py update 100` updates the app in container 100. Your settings stay, and if the new version doesn't answer, the old one comes back with its data. Every app here is installed on a real Proxmox VE before a change is merged; one that needs a graphics card only has its download checked there.
+
+The older scripts in `ct/` still work as before, but are no longer worked on.
+
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
+| `heretek.py`, `apps/` | The new installer, and one short recipe for each app |
 | `ct/`, `install/` | Single source of truth for every Heretek-maintained app (`ct/<slug>.sh`, `ct/headers/<slug>`, `install/<slug>-install.sh`, and registered support scripts) |
 | `heretek/manifest.json` | Manifest (schema v3) of every `ct/*.sh`: `classification`, `scope`, `needs_detap`/`uses_homebrew_tap`, `status`, `lane`, `commit_sha`, `tested_at`, and `source_issue` (`UNTESTED` until an exact-SHA Proxmox `PASS`) |
 | `frontend/` | Preserved Next.js static-export catalogue, pruned to the Heretek apps |

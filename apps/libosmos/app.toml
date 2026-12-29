@@ -1,0 +1,24 @@
+name = "libosmos"
+title = "libosmos"
+summary = "A fast AI model server for AMD Strix Halo, with an OpenAI and Anthropic API."
+homepage = "https://github.com/mrsirg97-rgb/libosmos"
+
+version = "0.39.1-3"
+url = "https://github.com/Heretek-AI/builds/releases/download/libosmos-{version}/libosmos-{version}-linux-x86_64-gfx1151.tar.gz"
+sha256 = "d17fc3d7f82c3b287116000eb322033ca2bd9d6965c6cc44af74c62bbc025bce"
+
+cores = 4
+memory = 16384  # MB; libosmos itself leaves 8 GB of it free
+disk = 64       # GB, mostly for models
+gpu = true
+packages = ["python3"]
+
+# Downloads the model, the first time only.
+prepare = "/bin/sh -c 'test -e /var/lib/libosmos/${MODEL}/osmos.json || exec /opt/libosmos/current/osmos ${MODEL} --models /var/lib/libosmos'"
+command = "/opt/libosmos/current/bin/osmos-api --config /var/lib/libosmos/${MODEL} --host 0.0.0.0 --port 8091"
+data = ["/etc/libosmos"]
+# Kept on every update too, but too large to back up.
+cache = ["/var/lib/libosmos"]
+# Says "loading" until the model is ready, which takes a while for a large one.
+check = "http:8091/health"
+patience = 300  # seconds

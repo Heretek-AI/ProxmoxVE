@@ -1,0 +1,25 @@
+name: Proxmox test
+
+# Installs, updates and breaks a stand-in app, then installs every real one, on a
+# clean, throwaway Proxmox VE.
+# Guide: https://github.com/Heretek-AI/.github/blob/main/docs/proxmox-test.md
+
+on:
+  push:
+    branches: [main]
+    paths: &paths [heretek.py, "apps/**", "tests/**", .github/workflows/proxmox-test.yml]
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proxmox-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  proxmox:
+    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@3754394ef9bf7c28ca4bb3ca3cdb9fece3b38d67 # main
+    with:
+      test: tests/proxmox.sh

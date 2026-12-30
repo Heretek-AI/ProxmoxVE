@@ -1,6 +1,0 @@
-# The model to run. Changing it downloads the new one: edit, then `systemctl restart libosmos`.
-# See them all: /opt/libosmos/current/osmos --list
-MODEL=osmos1.7b-q4
-
-# Apps on your network need this key to use the model.
-OSMOS_API_KEY=@SECRET@

@@ -1,5 +1,0 @@
-# Most settings are on the web page. After a change here: systemctl restart bindery
-TZ=@TIMEZONE@
-BINDERY_TELEMETRY_DISABLED=true
-
-# Every other setting: https://github.com/vavallee/bindery/blob/main/docs/DEPLOYMENT.md

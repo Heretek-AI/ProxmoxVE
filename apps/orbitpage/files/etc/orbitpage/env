@@ -1,7 +1,0 @@
-# After a change: systemctl restart orbitpage
-TZ=@TIMEZONE@
-
-# The address people open your page at.
-PUBLIC_SITE_URL=http://@ADDRESS@:8080
-
-# Every other setting: https://github.com/paoloronco/OrbitPage/blob/main/app/.env.example

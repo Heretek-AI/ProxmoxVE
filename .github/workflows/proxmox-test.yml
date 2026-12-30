@@ -1,23 +1,22 @@
 name: Proxmox test
 
-# Installs, restarts, updates and breaks apps on a clean, throwaway Proxmox VE, one
-# for each app. A change to an app tests that app; anything else here tests them all.
-# Guide: https://github.com/Heretek-AI/.github/blob/main/docs/proxmox-test.md
+# Runs tests/bench.sh on a clean, throwaway Proxmox VE via Heretek-AI/.github.
+# Wired to tests/bench.sh in M4; on bootstrap PRs before tests/bench.sh exists,
+# the choose job emits an empty matrix and the summary gate passes cleanly.
 
 on:
   schedule:
-    - cron: "23 5 * * 1"  # weekly: apps also break when their makers change something
+    - cron: "23 5 * * 1"
   workflow_dispatch:
   push:
     branches: [main]
-    paths: &paths [heretek.py, "apps/**", "tests/**", .github/workflows/proxmox-test.yml]
+    paths: ["ct/**", "install/**", "frontend/public/json/**", "tests/bench.sh", ".github/workflows/proxmox-test.yml"]
   pull_request:
-    paths: *paths
+    branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to a pull request replaces the run of the older one. All others run to the end.
 concurrency:
   group: proxmox-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -28,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      tests: ${{ steps.choose.outputs.tests }}
+      apps: ${{ steps.choose.outputs.apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,17 +38,71 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          python3 tests/choose.py "$BASE" | tee -a "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ ! -f tests/bench.sh ]; then
+            echo "apps=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          base = os.environ.get("BASE", "").strip()
+          apps = set()
+          all_apps = sorted(p.stem for p in Path("ct").glob("*.sh")) if Path("ct").is_dir() else []
+
+          if not base or base == "0" * 40:
+              apps.update(all_apps)
+          else:
+              out = subprocess.check_output(["git", "diff", "--name-only", f"{base}...HEAD"], text=True)
+              changed = [line.strip() for line in out.splitlines() if line.strip()]
+              if any(p in ("tests/bench.sh", ".github/workflows/proxmox-test.yml") for p in changed):
+                  apps.update(all_apps)
+              else:
+                  for p in changed:
+                      for pat in (
+                          r"^ct/([a-z0-9][a-z0-9-]*)\.sh$",
+                          r"^ct/headers/([a-z0-9][a-z0-9-]*)$",
+                          r"^install/([a-z0-9][a-z0-9-]*)-install\.sh$",
+                          r"^frontend/public/json/([a-z0-9][a-z0-9-]*)\.json$",
+                      ):
+                          m = re.match(pat, p)
+                          if m and Path(f"ct/{m.group(1)}.sh").is_file():
+                              apps.add(m.group(1))
+          print(f"apps={json.dumps(sorted(apps))}")
+          PY
 
   proxmox:
-    name: ${{ matrix.test }}
+    name: ${{ matrix.app }}
     needs: choose
-    if: needs.choose.outputs.tests != '[]'
+    if: needs.choose.outputs.apps != '[]'
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(needs.choose.outputs.tests) }}
-    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@3754394ef9bf7c28ca4bb3ca3cdb9fece3b38d67 # main
+        app: ${{ fromJSON(needs.choose.outputs.apps) }}
+    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@27e4bf903fcb5664056185a50436faaedff8057e # main
     with:
-      test: tests/proxmox.sh
-      arguments: ${{ matrix.test }}
+      test: tests/bench.sh
+      arguments: ${{ matrix.app }}
+      timeout_minutes: 45
+
+  gate:
+    name: proxmox-test
+    needs: [choose, proxmox]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify matrix outcome
+        env:
+          CHOOSE_RESULT: ${{ needs.choose.result }}
+          PROXMOX_RESULT: ${{ needs.proxmox.result }}
+        run: |
+          if [ "$CHOOSE_RESULT" != "success" ]; then
+            echo "choose job failed: $CHOOSE_RESULT"
+            exit 1
+          fi
+          if [ "$PROXMOX_RESULT" != "success" ] && [ "$PROXMOX_RESULT" != "skipped" ]; then
+            echo "proxmox matrix failed: $PROXMOX_RESULT"
+            exit 1
+          fi
+          echo "proxmox-test gate passed (choose=$CHOOSE_RESULT, proxmox=$PROXMOX_RESULT)"

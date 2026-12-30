@@ -18,7 +18,7 @@ This repository ships community-scripts-style bare-metal Proxmox VE LXC scripts 
    - `install/<app>-install.sh` — installs and configures the app inside the LXC
    - `frontend/public/json/<app>.json` — website catalog metadata (plus optional `bench` probe config)
 
-   Maintenance pull requests (tests, workflows, documentation, shared tooling) may touch paths outside those four only when the author is an `OWNER`, `MEMBER`, or `COLLABORATOR` and the diff touches no app paths. Any pull request that touches `ct/`, `install/`, or a per-app JSON file is subject to the strict Four-File PR Rule, including bot-authored PRs.
+   Maintenance pull requests (tests, workflows, documentation, shared tooling) may touch paths outside those four only when the author is an `OWNER`, `MEMBER`, or `COLLABORATOR`, or is the repository maintainer `BillyOutlast`, and the diff touches no app paths. Any pull request that touches `ct/`, `install/`, or a per-app JSON file is subject to the strict Four-File PR Rule, including bot-authored PRs.
 4. **No Docker, Ever:** All applications must run bare-metal inside the LXC container. Never install or invoke `docker` or `podman`, never wrap a container runtime, and never translate a `Dockerfile` into `docker run`. If an application can only run via Docker, **stop and say so** — do not open an app PR.
 5. **MIT License Header:** Keep the standard MIT copyright header in every `ct/<app>.sh` and `install/<app>-install.sh`.
 

@@ -68,15 +68,16 @@ jobs:
         id: maintenance
         env:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
-          maintenance="$(python3 - "$BASE_SHA" "$AUTHOR_ASSOCIATION" <<'PY'
+          maintenance="$(python3 - "$BASE_SHA" "$AUTHOR_ASSOCIATION" "$PR_AUTHOR" <<'PY'
           import subprocess
           import sys
 
-          base, association = sys.argv[1], sys.argv[2]
+          base, association, author = sys.argv[1], sys.argv[2], sys.argv[3]
           paths = [
               line.strip()
               for line in subprocess.check_output(
@@ -94,7 +95,7 @@ jobs:
                   return path.rsplit("/", 1)[1] not in shared_json
               return False
 
-          trusted = association in {"OWNER", "MEMBER", "COLLABORATOR"}
+          trusted = association in {"OWNER", "MEMBER", "COLLABORATOR"} or author == "BillyOutlast"
           print("1" if paths and trusted and not any(is_app_path(p) for p in paths) else "0")
           PY
           )"

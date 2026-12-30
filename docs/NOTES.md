@@ -76,4 +76,4 @@ The positive run also verified `NRestarts=0`, the settings hash for `/etc/opento
 
 ### Scope maintenance rule
 
-The `scope` job in `heretek-script-test.yml` permits a trusted-author (`OWNER`, `MEMBER`, `COLLABORATOR`) PR to skip the four-file check only when its diff touches no app paths (`ct/`, `install/`, or a per-app JSON file). Bot and external PRs keep the strict `tests/scope.py` check; any PR touching app files still runs it.
+The `scope` job in `heretek-script-test.yml` permits a trusted-author (`OWNER`, `MEMBER`, `COLLABORATOR`, or maintainer `BillyOutlast`) PR to skip the four-file check only when its diff touches no app paths (`ct/`, `install/`, or a per-app JSON file). Bot and external PRs keep the strict `tests/scope.py` check; any PR touching app files still runs it.

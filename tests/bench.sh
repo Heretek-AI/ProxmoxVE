@@ -411,6 +411,9 @@ PY
     [[ -n "$answer" ]] || return 1
     grep -Fq -- "$EXPECT" <<<"$answer"
     ;;
+  *)
+    return 1
+    ;;
   esac
 }
 

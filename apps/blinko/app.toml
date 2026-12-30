@@ -2,7 +2,6 @@ name = "blinko"
 title = "Blinko"
 summary = "Quick notes with AI search. Your notes stay on your server."
 homepage = "https://github.com/blinkospace/blinko"
-version = "1.8.9-1"
 
 cores = 2
 memory = 2048  # MB

@@ -5,6 +5,24 @@ export PYTHONUNBUFFERED=1  # keep our messages and the errors in order
 
 python3 tests/proxmox.py
 
+# An update whose database never gets healthy. Docker leaves that database running, so this
+# shows that the old data comes back all the same.
+break_blinko() {
+  local id="$1" copy
+  copy="$(mktemp -d)"
+  cp -R heretek.py apps "$copy"
+  sed -i 's/^version = .*/version = "broken"/; s/^patience = .*/patience = 90/' "$copy/apps/blinko/app.toml"
+  sed -i 's/"CMD", "pg_isready".*/"CMD", "false"]/; s/retries: .*/retries: 2/' "$copy/apps/blinko/compose.yaml"
+  local ask=(pct exec "$id" -- docker exec blinko-database-1 psql -U blinko -tAc)
+  "${ask[@]}" "create table proof as select 'kept' as note"
+  if python3 "$copy/heretek.py" update "$id"; then
+    echo "FAILED: a broken Blinko was reported as updated" && exit 1
+  fi
+  python3 heretek.py check "$id"
+  [[ "$("${ask[@]}" "select note from proof")" == kept ]]
+  echo "ok: a broken update of Blinko brings the old database back"
+}
+
 # Every real app: downloaded, installed, still there after a restart, and updated.
 for recipe in apps/*/app.toml; do
   app="$(basename "$(dirname "$recipe")")"
@@ -26,6 +44,10 @@ for recipe in apps/*/app.toml; do
     sed -i \"s/\$old/older/\" /etc/heretek.json"
   python3 heretek.py update "$id"
   python3 heretek.py check "$id"
+  pct exec "$id" -- sh -euc "
+    test \"\$(ls /opt/$app)\" = \"\$(printf '%s\\ncurrent' \"\$(readlink /opt/$app/current)\")\"
+    ! grep older /etc/heretek.json"
+  [[ "$app" != blinko ]] || break_blinko "$id"
   pct stop "$id"
   pct destroy "$id"
 done

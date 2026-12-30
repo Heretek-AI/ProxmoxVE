@@ -38,7 +38,7 @@ UNIT = """\
 [Unit]
 Description={title}
 Wants=network-online.target
-After=network-online.target
+After=network-online.target docker.service
 
 [Service]
 User={user}
@@ -69,9 +69,9 @@ def load(name):
     app = tomllib.loads(path.read_text())
     app["compose"] = (APPS / name / "compose.yaml").is_file()
     if app["compose"]:
-        compose = COMPOSE.format(name=name)
-        app |= {"packages": ["docker.io", "docker-cli", "docker-compose", *app.get("packages", [])], "url": "https://", "sha256": "0" * 64,
-                "prepare": f"{compose} pull -q", "command": f"{compose} up --no-color --remove-orphans"}
+        app |= {"packages": ["docker.io", "docker-cli", "docker-compose", *app.get("packages", [])],
+                "url": "https://", "sha256": "0" * 64,
+                "command": f"{COMPOSE.format(name=name)} up --pull never --no-color --remove-orphans"}
     if missing := REQUIRED - app.keys():
         raise AppError(f"{path}: missing {', '.join(sorted(missing))}")
     if unknown := app.keys() - REQUIRED - OPTIONAL.keys():
@@ -197,6 +197,9 @@ def deploy(ctid, app):
             apt-get -q update >/dev/null
             apt-get -yq install --no-install-recommends {" ".join(app["packages"])} >/dev/null
         """)
+    if app["compose"]:
+        # Now, and not at each start, so the app also starts when Docker's servers can't be reached.
+        inside(ctid, f"sed -n 's/^ *image: //p' /opt/{name}/{version}/compose.yaml | xargs -n1 timeout 1800 docker pull -q")
 
 
 def switch(ctid, app):
@@ -311,13 +314,17 @@ def update(ctid):
 def replace(ctid, old, app):
     """Switch to the new version. If anything goes wrong, put the old one back."""
     name, backup = app["name"], f"/var/backups/{app['name']}.tar"
+    stop = f"systemctl stop {name}"
+    if app["compose"]:
+        # When compose gives up by itself, it leaves containers running that still write to the data.
+        stop += f"; {COMPOSE.format(name=name)} down --remove-orphans"
     data = " ".join(folder[1:] for folder in app["data"])
     deploy(ctid, app)
     inside(ctid, f"rm -f {backup}")
     try:
         # The backup gets its name once it is complete, so half a backup is never restored.
         inside(ctid, f"""
-            systemctl stop {name}
+            {stop}
             umask 077
             tar -C / -cf {backup}.part {data} opt/{name}/current etc/systemd/system/{name}.service {STATE[1:]}
             mv {backup}.part {backup}
@@ -327,7 +334,7 @@ def replace(ctid, old, app):
     except (Exception, KeyboardInterrupt) as error:
         inside(ctid, f"""
             if [ -f {backup} ]; then
-                systemctl stop {name}
+                {stop}
                 cd /
                 rm -rf {data} opt/{name}/current
                 tar -xf {backup}

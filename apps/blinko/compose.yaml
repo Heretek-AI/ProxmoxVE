@@ -1,6 +1,7 @@
 services:
   blinko:
     image: blinkospace/blinko:1.8.9@sha256:ebbdcc375451570fad37319dea443c062d2a451a45d4f2ee0d98189d4b7615a5
+    restart: unless-stopped
     ports: ["1111:1111"]
     environment:
       NODE_ENV: production
@@ -14,6 +15,7 @@ services:
 
   database:
     image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
     environment:
       POSTGRES_USER: blinko
       POSTGRES_DB: blinko

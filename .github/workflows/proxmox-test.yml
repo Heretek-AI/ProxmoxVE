@@ -1,7 +1,7 @@
 name: Proxmox test
 
-# Installs, updates and breaks a stand-in app, then installs every real one, on a
-# clean, throwaway Proxmox VE.
+# Installs, restarts, updates and breaks apps on a clean, throwaway Proxmox VE, one
+# for each app. A change to an app tests that app; anything else here tests them all.
 # Guide: https://github.com/Heretek-AI/.github/blob/main/docs/proxmox-test.md
 
 on:
@@ -22,7 +22,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  choose:
+    name: Choose what to test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.choose.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: choose
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 tests/choose.py "$BASE" | tee -a "$GITHUB_OUTPUT"
+
   proxmox:
+    name: ${{ matrix.test }}
+    needs: choose
+    if: needs.choose.outputs.tests != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(needs.choose.outputs.tests) }}
     uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@3754394ef9bf7c28ca4bb3ca3cdb9fece3b38d67 # main
     with:
       test: tests/proxmox.sh
+      arguments: ${{ matrix.test }}

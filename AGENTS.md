@@ -17,6 +17,8 @@ This repository ships community-scripts-style bare-metal Proxmox VE LXC scripts 
    - `ct/headers/<app>` — ASCII title banner
    - `install/<app>-install.sh` — installs and configures the app inside the LXC
    - `frontend/public/json/<app>.json` — website catalog metadata (plus optional `bench` probe config)
+
+   Maintenance pull requests (tests, workflows, documentation, shared tooling) may touch paths outside those four only when the author is an `OWNER`, `MEMBER`, or `COLLABORATOR`, or is the repository maintainer `BillyOutlast`, and the diff touches no app paths. Any pull request that touches `ct/`, `install/`, or a per-app JSON file is subject to the strict Four-File PR Rule, including bot-authored PRs.
 4. **No Docker, Ever:** All applications must run bare-metal inside the LXC container. Never install or invoke `docker` or `podman`, never wrap a container runtime, and never translate a `Dockerfile` into `docker run`. If an application can only run via Docker, **stop and say so** — do not open an app PR.
 5. **MIT License Header:** Keep the standard MIT copyright header in every `ct/<app>.sh` and `install/<app>-install.sh`.
 
@@ -55,6 +57,12 @@ An optional `bench` object may be included for `tests/bench.sh` when defaults (`
   "expect": "App Name",
   "data_dir": "/opt/appname",
   "service": "appname",
-  "dns_query": ""
+  "dns_query": "",
+  "settings": "/etc/appname/config.yml",
+  "version_stamp": "appname"
 }
 ```
+
+`settings` is optional and names a file or directory that must have identical contents before and after the update test. Symlinks and other special entries under it are rejected rather than silently skipped. The data marker in `data_dir` is always checked. Supported protocols are `http`, `https`, `tcp`, `udp`, and `dns`: TCP checks port connectivity, UDP requires a reply to a newline probe containing `expect`, and DNS requires `dns_query` and matches `expect` against the answer.
+
+`version_stamp` is optional and names the first argument passed to the core release helpers (`~/.<app>`); it defaults to the app slug. The bench lowercases it and removes spaces exactly as the core helpers do.

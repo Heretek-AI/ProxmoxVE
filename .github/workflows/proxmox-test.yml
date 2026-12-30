@@ -83,7 +83,7 @@ jobs:
     uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@27e4bf903fcb5664056185a50436faaedff8057e # main
     with:
       test: tests/bench.sh
-      arguments: ${{ matrix.app }}
+      arguments: "${{ matrix.app }} ${{ github.sha }}"
       timeout_minutes: 45
 
   gate:

@@ -19,6 +19,8 @@ APP_SERVICE=""
 SUCCESS=0
 LOG_INSTALL=""
 LOG_UPDATE=""
+HOST_CA_FILE=""
+CA_INSTALLED=0
 
 usage() {
   echo "Usage: tests/bench.sh APP [COMMIT]" >&2
@@ -39,6 +41,14 @@ stop_server() {
     kill "$SERVER_PID" >/dev/null 2>&1 || true
     wait "$SERVER_PID" >/dev/null 2>&1 || true
     SERVER_PID=""
+  fi
+}
+
+remove_host_ca() {
+  if [[ "$CA_INSTALLED" -eq 1 && -n "$HOST_CA_FILE" ]]; then
+    rm -f "$HOST_CA_FILE"
+    update-ca-certificates >/dev/null 2>&1 || true
+    CA_INSTALLED=0
   fi
 }
 
@@ -90,6 +100,7 @@ cleanup() {
   trap - EXIT
   set +e
   stop_server
+  remove_host_ca
   if [[ "$SUCCESS" -eq 1 && -n "$CTID" ]]; then
     pct stop "$CTID" >/dev/null 2>&1 || true
     pct destroy "$CTID" >/dev/null 2>&1 || true
@@ -111,12 +122,16 @@ if [[ "$(id -u)" != "0" ]]; then
   die "this script must run as root"
 fi
 
-for tool in curl jq python3; do
+for tool in curl jq python3 openssl; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update failed"
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tool" || die "could not install $tool"
   fi
 done
+if ! command -v update-ca-certificates >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update failed"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates || die "could not install ca-certificates"
+fi
 
 if [[ -z "$COMMIT" ]]; then
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -275,13 +290,42 @@ ln -s "$REPO_ROOT/ct" "$STAGE/ct"
 ln -s "$REPO_ROOT/install" "$STAGE/install"
 ln -s "$CORE_DIR" "$STAGE/__core"
 
-python3 - "$BRG_IP" "$STAGE" "$WORK/server.port" >"$WORK/server.log" 2>&1 <<'PY' &
+TLS_DIR="$WORK/tls"
+mkdir -p "$TLS_DIR"
+HOST_CA_FILE="/usr/local/share/ca-certificates/heretek-bench-${APP}-$$.crt"
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+  -subj "/CN=Heretek Bench Fixture CA" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout "$TLS_DIR/ca.key" -out "$TLS_DIR/ca.crt" >/dev/null 2>&1 ||
+  die "could not create fixture CA"
+openssl req -newkey rsa:2048 -nodes -subj "/CN=$BRG_IP" \
+  -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.csr" >/dev/null 2>&1 ||
+  die "could not create fixture server key"
+cat >"$TLS_DIR/server.ext" <<EOF
+subjectAltName=IP:$BRG_IP
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+EOF
+openssl x509 -req -in "$TLS_DIR/server.csr" -CA "$TLS_DIR/ca.crt" -CAkey "$TLS_DIR/ca.key" \
+  -CAcreateserial -days 2 -out "$TLS_DIR/server.crt" -extfile "$TLS_DIR/server.ext" >/dev/null 2>&1 ||
+  die "could not sign fixture server certificate"
+
+cp "$TLS_DIR/ca.crt" "$HOST_CA_FILE"
+chmod 644 "$HOST_CA_FILE"
+CA_INSTALLED=1
+update-ca-certificates >/dev/null 2>&1 || die "could not trust fixture CA on host"
+
+python3 - "$BRG_IP" "$STAGE" "$WORK/server.port" "$TLS_DIR/server.crt" "$TLS_DIR/server.key" >"$WORK/server.log" 2>&1 <<'PY' &
 import functools
 import http.server
 import os
+import ssl
 import sys
 
-host, root, port_file = sys.argv[1:4]
+host, root, port_file, cert_file, key_file = sys.argv[1:6]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -297,6 +341,9 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 server = Server((host, 0), handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(certfile=cert_file, keyfile=key_file)
+server.socket = context.wrap_socket(server.socket, server_side=True)
 tmp = port_file + ".tmp"
 with open(tmp, "w", encoding="ascii") as handle:
     handle.write(str(server.server_port))
@@ -309,14 +356,15 @@ for _ in $(seq 1 100); do
   [[ -s "$WORK/server.port" ]] && break
   sleep 0.1
 done
-[[ -s "$WORK/server.port" ]] || die "fixture HTTP server did not start"
-HTTP_PORT="$(cat "$WORK/server.port")"
-[[ "$HTTP_PORT" =~ ^[0-9]+$ ]] || die "invalid fixture server port"
-HTTP_BASE="http://${BRG_IP}:${HTTP_PORT}"
-curl -fsS --max-time 5 "$HTTP_BASE/ct/$APP.sh" -o /dev/null || die "fixture server is not serving the checkout"
+[[ -s "$WORK/server.port" ]] || die "fixture HTTPS server did not start"
+FIXTURE_PORT="$(cat "$WORK/server.port")"
+[[ "$FIXTURE_PORT" =~ ^[0-9]+$ ]] || die "invalid fixture server port"
+FIXTURE_BASE="https://${BRG_IP}:${FIXTURE_PORT}"
+curl -fsS --cacert "$TLS_DIR/ca.crt" --max-time 5 "$FIXTURE_BASE/ct/$APP.sh" -o /dev/null ||
+  die "fixture server is not serving the checkout"
 
-COMMUNITY_SCRIPTS_URL="$HTTP_BASE"
-COMMUNITY_SCRIPTS_CORE_URL="$HTTP_BASE/__core"
+COMMUNITY_SCRIPTS_URL="$FIXTURE_BASE"
+COMMUNITY_SCRIPTS_CORE_URL="$FIXTURE_BASE/__core"
 COMMUNITY_SCRIPTS_WEBSITE_URL="http://127.0.0.1:9"
 export COMMUNITY_SCRIPTS_URL COMMUNITY_SCRIPTS_CORE_URL COMMUNITY_SCRIPTS_WEBSITE_URL
 
@@ -326,8 +374,9 @@ timeout 1800 env \
   mode=default MODE=default PHS_SILENT=1 var_unattended=yes \
   var_ctid="$CTID" var_brg="$BRG" var_net=dhcp \
   var_container_storage="$ROOT_STORAGE" var_template_storage="$TEMPLATE_STORAGE" \
+  var_inherit_host_ca=yes \
   "COMMUNITY_SCRIPTS_CORE_DIR=$CORE_DIR" "COMMUNITY_SCRIPTS_ROOT=$REPO_ROOT" \
-  "COMMUNITY_SCRIPTS_URL=$HTTP_BASE" "COMMUNITY_SCRIPTS_CORE_URL=$HTTP_BASE/__core" \
+  "COMMUNITY_SCRIPTS_URL=$FIXTURE_BASE" "COMMUNITY_SCRIPTS_CORE_URL=$FIXTURE_BASE/__core" \
   "COMMUNITY_SCRIPTS_WEBSITE_URL=$COMMUNITY_SCRIPTS_WEBSITE_URL" \
   bash "ct/$APP.sh" </dev/null >"$LOG_INSTALL" 2>&1
 install_rc=$?
@@ -335,6 +384,7 @@ set -e
 if ((install_rc != 0)); then
   die "install failed with exit $install_rc"
 fi
+remove_host_ca
 
 CT_IP=""
 wait_for_ip() {

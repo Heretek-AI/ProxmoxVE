@@ -48,7 +48,7 @@ Storage is selected from active `pvesm status -content <content>` rows. On VM 15
 ### Core pin and update fixture
 
 - `community-scripts/core` is fetched at commit `450bcc04c112af7f0a5d24a0c44726f88659386d` (archive over HTTPS) unless `COMMUNITY_SCRIPTS_CORE_DIR` is supplied.
-- `tests/bench.sh` starts a temporary HTTP server on the `vmbr0` host address serving the checkout (`ct/`, `install/`) and the pinned core under `/__core`.
+- `tests/bench.sh` starts a temporary HTTPS server on the `vmbr0` host address serving the checkout (`ct/`, `install/`) and the pinned core under `/__core`. It generates an ephemeral CA/server certificate for that bridge IP, adds the CA to the host trust store only for the install, passes `var_inherit_host_ca=yes` so the engine copies it into the container, and removes the host CA again after install.
 - Install runs with `COMMUNITY_SCRIPTS_URL`, `COMMUNITY_SCRIPTS_CORE_URL`, and `COMMUNITY_SCRIPTS_WEBSITE_URL` pointing at that fixture (website lookup at a closed loopback port so the helper proceeds).
 - The generated `/usr/bin/update` therefore pulls this checkout's `ct/<app>.sh` and the pinned core, not `main` from GitHub, and exercises the real update entrypoint. An update is then forced by writing `0.0.0` to `/root/.<app>`.
 

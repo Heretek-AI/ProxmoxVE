@@ -63,14 +63,14 @@ The GitHub reusable runner's PVE image exposes its default `local` directory sto
 ### Verified on VM 159 (fresh `clean` snapshot)
 
 ```text
-$ bash tests/bench.sh opentodo bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa
+$ bash tests/bench.sh opentodo d6b973baefdaba3e3da54e50932aa4acc8f1ff49
 Fetching community-scripts/core 450bcc04c112...
 Installing opentodo in container 100 (rootfs local-lvm, templates local)...
 Install checks passed.
 Reboot checks passed.
 Running the real update path...
 Update checks passed (version 1.34.0).
-BENCH PASS opentodo bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa
+BENCH PASS opentodo d6b973baefdaba3e3da54e50932aa4acc8f1ff49
 ```
 
 Negative checks (local edits on the VM only):
@@ -82,18 +82,22 @@ update deletes marker -> BENCH FAIL opentodo: data marker changed or disappeared
 
 The positive run also verified `NRestarts=0`, the settings hash for `/etc/opentodo/opentodo.env` before and after update, and absence of `docker`/`podman`.
 
-Final OpenTodo commit `5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0` on a fresh `qm rollback 159 clean`:
+### Verified on GitHub reusable Proxmox runner
+
+PR #1593 (`feat(app): add OpenTodo`), head `0467caa35d9202630926cb8d378ae19cfa72e222`, tested at GitHub merge commit `13b1fca61cc74b1fd20722ec6cec1cf7b62ccdcf`:
 
 ```text
-$ bash tests/bench.sh opentodo 5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0
+$ bash tests/bench.sh opentodo 13b1fca61cc74b1fd20722ec6cec1cf7b62ccdcf
 Fetching community-scripts/core 450bcc04c112...
-Installing opentodo in container 100 (rootfs local-lvm, templates local)...
+Installing opentodo in container 100 (rootfs local, templates local)...
 Install checks passed.
 Reboot checks passed.
 Running the real update path...
 Update checks passed (version 1.34.0).
-BENCH PASS opentodo 5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0
+BENCH PASS opentodo 13b1fca61cc74b1fd20722ec6cec1cf7b62ccdcf
 ```
+
+The reusable runner needed the `storage.cfg` and UTC/TERM handling fixes above. One earlier attempt failed fetching `api.github.com` from the container with curl exit 7; a direct diagnostic run reached `api.github.com:443` before and after `apt-get upgrade`, and a job rerun passed.
 
 ### Scope maintenance rule
 

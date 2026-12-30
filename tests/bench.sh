@@ -265,6 +265,33 @@ pick_storage() {
 ROOT_STORAGE="$(pick_storage "container rootfs" "${BENCH_ROOT_STORAGE:-}" rootdir local-lvm local)"
 TEMPLATE_STORAGE="$(pick_storage "container templates" "${BENCH_TEMPLATE_STORAGE:-}" vztmpl local)"
 
+ensure_storage_config() {
+  [[ -r /etc/pve/storage.cfg ]] && return 0
+  mountpoint -q /etc/pve 2>/dev/null || die "/etc/pve is not mounted and storage.cfg is missing"
+  echo "Storage API is available but /etc/pve/storage.cfg is missing; writing a minimal runner config..." >&2
+  local staging="$WORK/storage.cfg" id info type path content
+  local -a storage_ids=()
+  mapfile -t storage_ids < <(printf '%s\n' "$ROOT_STORAGE" "$TEMPLATE_STORAGE" | awk '!seen[$0]++')
+  : >"$staging"
+  for id in "${storage_ids[@]}"; do
+    info="$(pvesh get "/storage/$id" --output-format json 2>/dev/null)" || die "could not read storage '$id' from the API"
+    type="$(jq -r '.type // empty' <<<"$info")"
+    path="$(jq -r '.path // empty' <<<"$info")"
+    content="$(jq -r '.content // empty' <<<"$info")"
+    [[ "$type" == "dir" ]] || die "cannot synthesize storage.cfg for non-directory storage '$id' ($type)"
+    [[ -n "$path" && -n "$content" ]] || die "storage '$id' API record lacks path or content"
+    {
+      printf 'dir: %s\n' "$id"
+      printf '\tpath %s\n' "$path"
+      printf '\tcontent %s\n' "$content"
+      printf '\tprune-backups keep-all=1\n'
+    } >>"$staging"
+  done
+  cat "$staging" >/etc/pve/storage.cfg || die "could not write /etc/pve/storage.cfg"
+  [[ -r /etc/pve/storage.cfg ]] || die "/etc/pve/storage.cfg is still unreadable"
+}
+ensure_storage_config
+
 BRG="${BENCH_BRIDGE:-vmbr0}"
 ip link show "$BRG" >/dev/null 2>&1 || die "bridge '$BRG' does not exist"
 BRG_IP="$(ip -4 -o addr show dev "$BRG" scope global | awk '{split($4, a, "/"); print a[1]; exit}')"

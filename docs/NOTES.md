@@ -45,6 +45,8 @@ Verified live facts and command outputs from rebuilding `Heretek-AI/ProxmoxVE` o
 
 Storage is selected from active `pvesm status -content <content>` rows. On VM 159, `pvesm status -content rootdir` lists only `local-lvm`, while `vztmpl` lists `local`. The GitHub reusable runner documents directory storage (`local`) for container rootfs, so the script prefers `local-lvm` then `local` for rootfs and takes the first active rootdir/vztmpl storage if neither preferred name exists.
 
+The GitHub reusable runner's PVE image exposes its default `local` directory storage through `pvesm`/`pvesh` while `/etc/pve/storage.cfg` is absent, which makes the core `pve_check` exit 228. When that file is missing, `tests/bench.sh` queries the selected storage IDs from the PVE API and writes a minimal `dir:` config for them before invoking the app script. Normal Proxmox hosts and VM 159 already have the file and skip this step.
+
 ### Core pin and update fixture
 
 - `community-scripts/core` is fetched at commit `450bcc04c112af7f0a5d24a0c44726f88659386d` (archive over HTTPS) unless `COMMUNITY_SCRIPTS_CORE_DIR` is supplied.

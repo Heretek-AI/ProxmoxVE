@@ -11,7 +11,7 @@ break_blinko() {
   local id="$1" copy
   copy="$(mktemp -d)"
   cp -R heretek.py apps "$copy"
-  sed -i 's/^version = .*/version = "broken"/; s/^patience = .*/patience = 90/' "$copy/apps/blinko/app.toml"
+  sed -i 's/^patience = .*/patience = 90/' "$copy/apps/blinko/app.toml"
   sed -i 's/"CMD", "pg_isready".*/"CMD", "false"]/; s/retries: .*/retries: 2/' "$copy/apps/blinko/compose.yaml"
   local ask=(pct exec "$id" -- docker exec blinko-database-1 psql -U blinko -tAc)
   "${ask[@]}" "create table proof as select 'kept' as note"
@@ -23,7 +23,12 @@ break_blinko() {
   echo "ok: a broken update of Blinko brings the old database back"
 }
 
-# Every real app: downloaded, installed, still there after a restart, and updated.
+# What people have now.
+published="$(mktemp -d)"
+curl -fsSL --proto '=https' --retry 3 https://github.com/Heretek-AI/ProxmoxVE/archive/refs/heads/main.tar.gz |
+  tar -xz -C "$published" --strip-components=1 --wildcards '*/heretek.py' 'ProxmoxVE-main/apps/*'
+
+# Every real app: installed, still there after a restart, and updated from what people have now.
 for recipe in apps/*/app.toml; do
   app="$(basename "$(dirname "$recipe")")"
   if grep -q '^gpu = true' "$recipe" && [[ ! -e /dev/kfd ]]; then
@@ -32,12 +37,14 @@ for recipe in apps/*/app.toml; do
     continue
   fi
   id="$(pvesh get /cluster/nextid)"
-  python3 heretek.py install "$app" --storage local
+  from=.
+  if [[ -f "$published/$recipe" ]] && ! diff -rq "$published/apps/$app" "apps/$app"; then from="$published"; fi
+  python3 "$from/heretek.py" install "$app" --storage local
   pct reboot "$id"
   python3 heretek.py check "$id"
 
-  # Rename what is installed to an older version, and update it to the real one.
-  pct exec "$id" -- sh -euc "
+  # Nothing newer than what people have: call it older, so that it still gets updated.
+  [[ "$from" != . ]] || pct exec "$id" -- sh -euc "
     old=\$(readlink /opt/$app/current)
     mv /opt/$app/\$old /opt/$app/older
     ln -sfn older /opt/$app/current

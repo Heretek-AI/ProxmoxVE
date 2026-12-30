@@ -29,11 +29,11 @@ APPS = Path(__file__).resolve().parent / "apps"
 STATE = "/etc/heretek.json"  # inside the container: which app and version it holds
 CRASHES = 5  # after this many restarts in a row, an app that was just started is given up
 GPU = ("/dev/kfd", "/dev/dri/renderD128")
-REQUIRED = {"name", "title", "summary", "homepage", "version", "url", "sha256",
-            "cores", "memory", "disk", "command", "data", "check"}
-# An app with a compose.yaml runs as Docker containers, so it has nothing to download itself.
+REQUIRED = {"name", "title", "summary", "homepage", "cores", "memory", "disk", "data", "check"}
+# An app is either one download, or a compose.yaml that runs as Docker containers.
+DOWNLOAD = {"release", "url", "sha256", "command"}
 COMPOSE = "/usr/bin/docker compose -p {name} -f /opt/{name}/current/compose.yaml --env-file /etc/{name}/env"
-OPTIONAL = {"compose": False, "packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
+OPTIONAL = {"packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
 UNIT = """\
 [Unit]
 Description={title}
@@ -67,30 +67,45 @@ def load(name):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) or not path.is_file():
         raise AppError(f"there is no app called {name!r}; see: heretek.py list")
     app = tomllib.loads(path.read_text())
-    app["compose"] = (APPS / name / "compose.yaml").is_file()
-    if app["compose"]:
-        app |= {"packages": ["docker.io", "docker-cli", "docker-compose", *app.get("packages", [])],
-                "url": "https://", "sha256": "0" * 64,
-                "command": f"{COMPOSE.format(name=name)} up --pull never --no-color --remove-orphans"}
-    if missing := REQUIRED - app.keys():
+    compose = APPS / name / "compose.yaml"
+    required = REQUIRED if compose.is_file() else REQUIRED | DOWNLOAD
+    if missing := required - app.keys():
         raise AppError(f"{path}: missing {', '.join(sorted(missing))}")
-    if unknown := app.keys() - REQUIRED - OPTIONAL.keys():
+    if unknown := app.keys() - required - OPTIONAL.keys():
         raise AppError(f"{path}: unknown {', '.join(sorted(unknown))}")
-    app = OPTIONAL | app
+    app = OPTIONAL | app | {"compose": compose.is_file()}
     if app["name"] != name:
         raise AppError(f"{path}: name must be {name!r}")
-    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", app["version"]):
-        raise AppError(f"{path}: version may only hold letters, digits and . + -")
-    if not re.fullmatch(r"[0-9a-f]{64}", app["sha256"]):
-        raise AppError(f"{path}: sha256 must be 64 hexadecimal digits")
-    if not app["url"].startswith("https://"):
-        raise AppError(f"{path}: url must start with https://")
+    app |= from_compose(app, compose) if app["compose"] else from_download(app, path)
+    if not re.fullmatch(r"[0-9A-Za-z][\w.+-]*", app["version"], re.ASCII):
+        raise AppError(f"{path}: the version may only hold letters, digits and . _ + -")
     for folder in app["data"] + app["cache"]:
         if not re.fullmatch(r"/(etc|var/lib)/[a-z0-9][a-z0-9-]*", folder):
             raise AppError(f"{path}: data and cache must be folders such as /etc/{name} or /var/lib/{name}")
     if not re.fullmatch(r"dns:\d+|http:\d+/\S*", app["check"]):
         raise AppError(f"{path}: check must look like dns:53 or http:8080/")
     return app
+
+
+def from_download(app, path):
+    """What follows from a release that gets downloaded."""
+    if not re.fullmatch(r"[0-9a-f]{64}", app["sha256"]):
+        raise AppError(f"{path}: sha256 must be 64 hexadecimal digits")
+    if not app["url"].startswith("https://"):
+        raise AppError(f"{path}: url must start with https://")
+    return {"version": app["release"].removeprefix(f"{app['name']}-")}
+
+
+def from_compose(app, path):
+    """What follows from a compose.yaml. Any change to it is a new version."""
+    text = path.read_text()
+    images = [line.split(":", 1)[1].strip() for line in text.splitlines() if line.strip().startswith("image:")]
+    tags = [re.fullmatch(r"\S+:([\w.-]+)@sha256:[0-9a-f]{64}", image) for image in images]
+    if not tags or not all(tags):
+        raise AppError(f"{path}: each image must look like name:tag@sha256:digest")
+    return {"version": f"{tags[0][1]}-{hashlib.sha256(text.encode()).hexdigest()[:8]}",
+            "command": f"{COMPOSE.format(name=app['name'])} up --pull never --no-color --remove-orphans",
+            "packages": ["docker.io", "docker-cli", "docker-compose", *app["packages"]]}
 
 
 def run(*command, quiet=False):
@@ -148,7 +163,7 @@ def is_up(ctid, check, seconds=60):
 def download(app, folder):
     """Fetch the app on the host and refuse it unless it is exactly the tested file."""
     target = Path(folder) / "app.tar.gz"
-    with urllib.request.urlopen(app["url"].format(version=app["version"]), timeout=60) as reply, target.open("wb") as out:
+    with urllib.request.urlopen(app["url"].format(release=app["release"]), timeout=60) as reply, target.open("wb") as out:
         digest = hashlib.sha256()
         while block := reply.read(1 << 20):
             digest.update(block)
@@ -226,7 +241,7 @@ def switch(ctid, app):
         printf %s {shlex.quote(unit)} >/etc/systemd/system/{name}.service
         systemctl daemon-reload
         systemctl enable -q {name}
-        systemctl restart {name} || {{ journalctl -u {name} --no-pager | tail -n 40 >&2; exit 1; }}
+        systemctl restart {name} || {{ journalctl -au {name} --no-pager | tail -n 40 >&2; exit 1; }}
         printf %s {shlex.quote(state)} >{STATE}
     """)
 
@@ -243,7 +258,7 @@ def must_answer(ctid, app):
     result = wait(app["patience"], outcome) or "does not answer"
     if result != "answers":
         # From the moment switch() wrote the service. The first error is the one that explains the rest.
-        log = inside(ctid, f"journalctl -u {name} --no-pager --since=@$(stat -c %Y /etc/systemd/system/{name}.service)")
+        log = inside(ctid, f"journalctl -au {name} --no-pager --since=@$(stat -c %Y /etc/systemd/system/{name}.service)")
         lines = log.splitlines()
         print("\n".join(lines if len(lines) <= 60 else [*lines[:40], "[...]", *lines[-20:]]))
         raise AppError(f"{app['title']} {app['version']} {result}")

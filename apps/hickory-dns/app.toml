@@ -3,8 +3,8 @@ title = "Hickory DNS"
 summary = "A DNS server written in Rust. Asks Quad9 for names it doesn't know."
 homepage = "https://github.com/hickory-dns/hickory-dns"
 
-version = "0.26.4-1"
-url = "https://github.com/Heretek-AI/builds/releases/download/hickory-dns-{version}/hickory-dns-{version}-linux-x86_64.tar.gz"
+release = "hickory-dns-0.26.4-1"
+url = "https://github.com/Heretek-AI/builds/releases/download/{release}/{release}-linux-x86_64.tar.gz"
 sha256 = "84327a0622f56dd1f0cc418739e65b6a4a47f10aeb5dbc4b68cbb0b15651a9e1"
 
 cores = 1

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Keeps the apps in apps/ up to date. An update merges itself once every check has passed, the Proxmox test included.",
+  "extends": [":gitSignOff"],
+  "enabledManagers": ["custom.regex", "docker-compose"],
+  "includePaths": ["apps/**"],
+  "customManagers": [
+    {
+      "description": "An app that is one download",
+      "customType": "regex",
+      "managerFilePatterns": ["/^apps/[^/]+/app\\.toml$/"],
+      "matchStrings": [
+        "release = \"(?<currentValue>[^\"]+)\"\\nurl = \"https://github\\.com/(?<depName>[^/\"]+/[^/\"]+)/releases/[^\"]+\"\\nsha256 = \"(?<currentDigest>[0-9a-f]{64})\""
+      ],
+      "datasourceTemplate": "github-release-attachments"
+    }
+  ],
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "description": "Our own builds: one repository holds the releases of every project",
+      "matchPackageNames": ["Heretek-AI/builds"],
+      "versioning": "regex:^(?<compatibility>.+)-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$",
+      "additionalBranchPrefix": "{{parentDir}}-",
+      "commitMessageTopic": "{{parentDir}}"
+    },
+    {
+      "description": "A new major version may need changes by hand",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "Moving a database to a new major version always needs work by hand",
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Other people's images: give them time to notice a bad release",
+      "matchDatasources": ["docker"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "The same version, rebuilt: once a month is enough",
+      "matchUpdateTypes": ["digest"],
+      "schedule": ["* * 1 * *"]
+    },
+    {
+      "description": "Needs a graphics card, which the Proxmox test doesn't have, so it is tried by hand first",
+      "matchFileNames": ["apps/libosmos/**"],
+      "automerge": false
+    }
+  ]
+}

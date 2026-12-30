@@ -37,7 +37,7 @@ Verified live facts and command outputs from rebuilding `Heretek-AI/ProxmoxVE` o
 `tests/bench.sh` runs `ct/<app>.sh` with both menu and engine inputs supplied:
 
 - `mode=default` skips the install menu in `ui/menu.func` (`CHOICE="${mode:-${1:-}}"`).
-- `MODE=default`, `PHS_SILENT=1`, and `var_unattended=yes` ensure unattended defaults inside the engine.
+- `MODE=default`, `PHS_SILENT=1`, `var_unattended=yes`, `TERM=xterm`, and `var_timezone=UTC` ensure unattended defaults and deterministic timezone handling inside the engine.
 - `var_ctid` pins the container ID; `var_brg=vmbr0` and `var_net=dhcp` set networking.
 - `var_container_storage` and `var_template_storage` avoid storage prompts.
 - `COMMUNITY_SCRIPTS_ROOT` points at the checkout so install lookups prefer the tested files.

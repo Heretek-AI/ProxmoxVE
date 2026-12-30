@@ -159,14 +159,6 @@
     "status": "FAIL_HARDWARE",
     "tested_at": "2026-12-26T04:12:22Z"
   },
-  "artwork-uploader-for-plex": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T07:16:17Z"
-  },
   "atuin": {
     "classification": "PASS",
     "commit_sha": "3fd0814628f522a59f9b4585fe2cb66c337e7cb7",
@@ -1966,14 +1958,6 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:51:45Z"
-  },
-  "opencut": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T09:51:49Z"
   },
   "opencve": {
     "classification": "FAIL_OTHER",

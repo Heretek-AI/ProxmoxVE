@@ -42,7 +42,7 @@ Appwrite,Waiting,ships a container setup,https://github.com/appwrite/appwrite,ap
 ArchiSteamFarm,Waiting,"ships a container build, setup to be written",https://github.com/justarchinet/archisteamfarm,archisteamfarm,
 ArozOS,Waiting,"ships a container build, setup to be written",https://github.com/tobychui/arozos,,#1185
 ARTEX,Waiting,ships a container setup,https://github.com/baarai/artex,,#1308
-Artwork Uploader for Plex,Waiting,ships a container setup,https://github.com/mscodemonkey/artwork-uploader-plex,artwork-uploader-for-plex,
+Artwork Curator,Waiting,ships a container setup,https://github.com/NakedRoboticCore/artwork-curator,,
 Atlantis (Terraform pull request automation),Waiting,ships a container setup,https://github.com/runatlantis/atlantis,,#1165
 Atom,Waiting,ships a container setup,https://github.com/rush86999/atom,,#1346
 Atuin,Waiting,"ships a container build, setup to be written",https://github.com/atuinsh/atuin,atuin,
@@ -290,7 +290,7 @@ OpenAEV,Waiting,ships a container setup,https://github.com/openaev-platform/open
 OpenClaw,Waiting,ships a container setup,https://github.com/openclaw/openclaw,openclaw,
 OpenConnector,Waiting,ships a container setup,https://github.com/oomol-lab/open-connector,,#1174
 OpenCTI,Waiting,ships a container setup,https://github.com/opencti-platform/opencti,opencti,
-OpenCut,Waiting,ships a container setup,https://github.com/opencut-app/opencut-classic,opencut,
+OpenCut,Left out,abandoned by its makers,https://github.com/opencut-app/opencut-classic,,
 OpenCVE,Waiting,ships a container setup,https://github.com/opencve/opencve,opencve,
 OpenFabriq,Waiting,ships a container setup,https://github.com/openfabriq/openfabriq,,#1114
 OpenHands,Waiting,ships a container setup,https://github.com/openhands/openhands,openhands,

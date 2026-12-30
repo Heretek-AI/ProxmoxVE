@@ -301,21 +301,6 @@
       "tested_at": "2026-12-26T04:12:22Z",
       "uses_homebrew_tap": false
     },
-    "artwork-uploader-for-plex": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/artwork-uploader-for-plex.sh",
-      "frontend_json": "frontend/public/json/artwork-uploader-for-plex.json",
-      "install_script": "install/artwork-uploader-for-plex-install.sh",
-      "kind": "app",
-      "lane": "slow",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T07:16:17Z",
-      "uses_homebrew_tap": false
-    },
     "atuin": {
       "classification": "heretek-exclusive",
       "commit_sha": "3fd0814628f522a59f9b4585fe2cb66c337e7cb7",
@@ -3697,21 +3682,6 @@
       "source_issue": null,
       "status": "FAIL_OTHER",
       "tested_at": "2026-12-25T09:51:45Z",
-      "uses_homebrew_tap": false
-    },
-    "opencut": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/opencut.sh",
-      "frontend_json": "frontend/public/json/opencut.json",
-      "install_script": "install/opencut-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-25T09:51:49Z",
       "uses_homebrew_tap": false
     },
     "opencve": {

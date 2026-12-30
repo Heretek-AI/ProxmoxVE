@@ -1,7 +1,0 @@
-# Your password for the web page. It is changed here, then: systemctl restart traefik-manager
-ADMIN_PASSWORD=@SECRET@
-
-# Set this to true once you only open the page over https.
-COOKIE_SECURE=false
-
-# Every other setting: https://github.com/chr0nzz/traefik-manager/blob/main/docs/env-vars.md

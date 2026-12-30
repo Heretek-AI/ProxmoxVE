@@ -1,9 +1,6 @@
 name: Heretek checks
 
-# Independent-fork PR checks: ShellCheck on Heretek-owned scripts + pinned typos.
-# This repository holds only Heretek-maintained apps (ct/, install/, heretek/),
-# so every script in those paths is linted and spell-checked like any other
-# Heretek-owned code.
+# Independent-fork PR checks: ShellCheck on PR-changed scripts + pinned typos.
 
 on:
   pull_request:
@@ -23,13 +20,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Lint Heretek-owned scripts this pull request adds or changes
+      - name: Lint shell scripts this pull request adds or changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -z "${BASE_SHA:-}" ]; then
-            echo "No pull request base (workflow_dispatch); checking all Heretek shell files."
-            mapfile -t files < <(git ls-files 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+            echo "No pull request base (workflow_dispatch); checking all shell files."
+            mapfile -t files < <(git ls-files 'ct/*.sh' 'install/*.sh' 'tests/*.sh')
           else
             if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
               diff_base='HEAD^1'
@@ -37,11 +34,11 @@ jobs:
               git fetch --no-tags origin "$BASE_SHA"
               diff_base="$(git merge-base "$BASE_SHA" HEAD)"
             fi
-            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'tests/*.sh')
           fi
 
           if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
-            echo "No Heretek shell scripts changed."
+            echo "No shell scripts changed."
             exit 0
           fi
           printf 'Checking %s\n' "${files[@]}"
@@ -101,14 +98,13 @@ jobs:
             if [ -z "$f" ] || [ ! -f "$f" ]; then
               continue
             fi
-            # Generated status metadata is rendered from matrix results.
             case "$f" in
-              docs/STATUS.md|frontend/public/json/status.json) continue ;;
+              frontend/public/json/status.json) continue ;;
             esac
             files+=("--file" "$f")
           done
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "No Heretek-owned changed files to spell-check."
+            echo "No changed files to spell-check."
             exit 0
           fi
           lefthook run pre-commit --job typos --no-auto-install "${files[@]}"

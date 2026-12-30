@@ -1,7 +1,0 @@
-services:
-  speakr:
-    image: learnedmachine/speakr:0.12.19-lite@sha256:1f862684fbafdc3475dd88b17b8e0c91f2655131645490b66bfc0c1f700f91b2
-    restart: unless-stopped
-    ports: ["8899:8899"]
-    env_file: /etc/speakr/env
-    volumes: ["/var/lib/speakr:/data"]

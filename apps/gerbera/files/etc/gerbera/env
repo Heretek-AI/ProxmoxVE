@@ -1,4 +1,0 @@
-# After a change: systemctl restart gerbera
-TZ=@TIMEZONE@
-
-# All other settings are in /var/lib/gerbera/config/config.xml: https://docs.gerbera.io

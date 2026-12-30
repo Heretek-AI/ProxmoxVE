@@ -1,7 +1,0 @@
-services:
-  viniplay:
-    image: ardovini/viniplay:0.12.0@sha256:048aa1c76cdea928154b2655786d89e7b86f764d5f4bf1981b90a6f26a9fbca6
-    restart: unless-stopped
-    ports: ["8998:8998"]
-    env_file: /etc/viniplay/env
-    volumes: ["/var/lib/viniplay/data:/data", "/var/lib/viniplay/recordings:/dvr"]

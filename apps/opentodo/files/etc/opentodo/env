@@ -1,8 +1,0 @@
-# After a change: systemctl restart opentodo
-# The address people open OpenTodo at. Only needed behind a proxy.
-OPENTODO_BASE_URL=
-
-# Let anyone who can open the page make an account. The first account is always allowed.
-OPENTODO_ALLOW_SIGNUP=false
-
-# Every other setting: https://github.com/OpenTodoApp/OpenTodo/blob/main/.env.example

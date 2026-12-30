@@ -1,7 +1,0 @@
-services:
-  orbitpage:
-    image: paoloronco/orbitpage:4.22.18@sha256:27c3b8c650af9ffb2f3cab91675ebf871698519540f9b8a0956ba12ddad235a0
-    restart: unless-stopped
-    ports: ["8080:8080"]
-    env_file: /etc/orbitpage/env
-    volumes: ["/var/lib/orbitpage:/app/data"]

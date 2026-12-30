@@ -1,7 +1,0 @@
-# After a change: systemctl restart szurubooru
-SITE_NAME=szurubooru
-SITE_ADDRESS=http://@ADDRESS@:8080
-
-# Made for this container. Keep them: without them, nobody can log in.
-SITE_SECRET=@SECRET@
-DATABASE_PASSWORD=@SECRET@

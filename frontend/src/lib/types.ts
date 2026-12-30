@@ -1,5 +1,14 @@
 import type { AlertColors } from "@/config/site-config";
 
+export type BenchConfig = {
+  protocol?: "http" | "https" | "tcp" | "udp" | "dns";
+  path?: string;
+  expect?: string;
+  data_dir?: string;
+  service?: string;
+  dns_query?: string;
+};
+
 export type Script = {
   name: string;
   slug: string;
@@ -16,6 +25,7 @@ export type Script = {
   description: string;
   disable?: boolean;
   disable_description?: string;
+  bench?: BenchConfig;
   install_methods: {
     type: "default" | "alpine";
     script: string;

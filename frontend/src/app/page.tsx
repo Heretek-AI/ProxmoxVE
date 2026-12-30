@@ -16,16 +16,16 @@ const ROMAN = ["I", "II", "III"];
 export default function HomePage() {
   const { scripts, categories } = loadCatalog();
   const live = scripts.filter(s => s.available);
-  const newest = [...live].sort((a, b) => b.date_created.localeCompare(a.date_created));
+  const newest = [...live].sort((a, b) => Number(b.maintained) - Number(a.maintained) || b.date_created.localeCompare(a.date_created));
+  const maintained = live.filter(s => s.maintained).length;
   const showcase = newest.filter(s => s.type === "ct").slice(0, 4);
   const usedCategories = categories.filter(c => c.scripts.some(s => s.available));
-  const tracked = live.filter(s => s.version).length;
   const example = showcase[0];
 
   const stats = [
-    { value: String(live.length), label: "Scripts", href: "/scripts" },
+    { value: String(maintained), label: "Maintained apps", href: "/scripts?maintained=true" },
     { value: String(usedCategories.length), label: "Categories", href: "/categories" },
-    { value: String(tracked), label: "Upstream versions tracked", href: "/versions" },
+    { value: String(live.length - maintained), label: "Old scripts", href: "/scripts" },
     { value: formatDate(newest[0]?.date_created, { day: "numeric", month: "short" }), label: `Last added: ${newest[0]?.name ?? "—"}`, href: newest[0] ? `/scripts/${newest[0].slug}` : "/scripts" },
   ];
 
@@ -174,7 +174,8 @@ export default function HomePage() {
               <h3 className="mt-4 text-lg font-semibold">Read it, then copy it</h3>
               <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
                 Scripts run as root on your host. Each page links the container and install sources on GitHub so you
-                can read exactly what will run.
+                can read exactly what will run. Apps marked Maintained are tested on Proxmox. The others are old
+                scripts that nobody looks after.
               </p>
               {example && <CommandLine command={installCommand(example.install_methods[0].script)} compact className="mt-4" />}
             </li>
@@ -182,19 +183,8 @@ export default function HomePage() {
               <p className="font-display text-3xl font-bold text-blood">{ROMAN[2]}</p>
               <h3 className="mt-4 text-lg font-semibold">Paste into the PVE shell</h3>
               <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-                Choose
-                {" "}
-                <span className="text-foreground">Default</span>
-                {" "}
-                for sensible resources and minimal questions, or
-                {" "}
-                <span className="text-foreground">Advanced</span>
-                {" "}
-                to set storage, network and sizing yourself. Updateable containers upgrade by running
-                {" "}
-                <code className="border border-border bg-panel px-1 font-mono text-[12.5px]">update</code>
-                {" "}
-                inside them.
+                It makes a container of its own for the app, and tells you where to open it. Each app page also has the
+                command that updates it later, which keeps your settings and data.
               </p>
             </li>
           </ol>

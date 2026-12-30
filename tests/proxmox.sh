@@ -85,12 +85,12 @@ echo "ok: after a failed update, $app runs again with its old data"
 
 # An update whose database never gets healthy. Docker leaves that database running, so this
 # shows that the old data comes back all the same.
-if [[ "$app" == blinko ]]; then
+if [[ "$app" == voidauth ]]; then
   copy="$(broken_copy)"
-  sed -i 's/"CMD", "pg_isready".*/"CMD", "false"]/; s/retries: .*/retries: 2/' "$copy/apps/blinko/compose.yaml"
-  ask=(pct exec "$id" -- docker exec blinko-database-1 psql -U blinko -tAc)
+  sed -i 's/"CMD", "pg_isready".*/"CMD", "false"]/; s/retries: .*/retries: 2/' "$copy/apps/voidauth/compose.yaml"
+  ask=(pct exec "$id" -- docker exec voidauth-database-1 psql -U voidauth -tAc)
   "${ask[@]}" "create table proof as select 'kept' as note"
   must_fail "$copy"
   [[ "$("${ask[@]}" "select note from proof")" == kept ]]
-  echo "ok: a broken update of Blinko brings the old database back"
+  echo "ok: a broken update of VoidAuth brings the old database back"
 fi

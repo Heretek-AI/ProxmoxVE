@@ -1,0 +1,9 @@
+# The address people open VoidAuth at. Other apps need https here: put a proxy in front of
+# VoidAuth first, then change this to its address and run: systemctl restart voidauth
+APP_URL=http://@ADDRESS@:3000
+
+# Made for this container. Keep them: without them, VoidAuth can't read its own data.
+STORAGE_KEY=@SECRET@
+DATABASE_PASSWORD=@SECRET@
+
+# Every other setting: https://voidauth.app/#/Configuration

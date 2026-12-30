@@ -589,6 +589,7 @@ export default function JSONGenerator() {
                   categoryNames: categories.filter(c => script.categories.includes(c.id)).map(c => c.name),
                   version: null,
                   available: true,
+                  maintained: false,
                 }}
                 categories={categories}
               />

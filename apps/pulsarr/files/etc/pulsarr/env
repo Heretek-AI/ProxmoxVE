@@ -1,0 +1,4 @@
+# Most settings are on the web page. After a change here: systemctl restart pulsarr
+TZ=@TIMEZONE@
+
+# Every other setting: https://jamcalli.github.io/Pulsarr/installation/environment-variables

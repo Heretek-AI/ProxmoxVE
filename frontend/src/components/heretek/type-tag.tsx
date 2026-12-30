@@ -1,5 +1,4 @@
 import { typeMeta } from "@/lib/script-meta";
-import type { AppTestStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function TypeTag({ type, long = false, className }: { type: string; long?: boolean; className?: string }) {
@@ -31,29 +30,13 @@ export function Tag({ children, className, title }: { children: React.ReactNode;
   );
 }
 
-export function TestStatusTag({ status, className }: { status: AppTestStatus | null | undefined; className?: string }) {
-  const state = status?.status?.toUpperCase();
-  const passed = state === "PASS";
-  // Guilty until proven passing: anything without an exact-SHA PASS
-  // (including no status entry at all) is shown as Untested, never passing.
-  const untested = !state || state === "UNTESTED";
-  const classification = status?.classification ?? status?.status;
-  const tooltip = untested
-    ? "Untested · no exact-SHA Proxmox PASS yet"
-    : `${passed ? "Verified PASS" : "Failing"} (${classification ?? "FAIL"}) · commit ${status?.commit_sha ?? "unknown"} · tested ${status?.tested_at ?? "unknown"}${status?.lane ? ` · lane ${status.lane}` : ""}`;
+export function MaintainedTag({ maintained, className }: { maintained: boolean; className?: string }) {
   return (
     <Tag
-      title={tooltip}
-      className={cn(
-        passed
-          ? "border-verdigris/40 text-verdigris"
-          : untested
-            ? "border-border text-muted-foreground"
-            : "border-blood/50 text-blood",
-        className,
-      )}
+      title={maintained ? "Installed and updated on a real Proxmox VE before every change" : "Nobody fixes or tests this script any more"}
+      className={cn(maintained ? "border-verdigris/40 text-verdigris" : "border-rust/50 text-rust", className)}
     >
-      {passed ? "Verified PASS" : untested ? "Untested" : "Failing"}
+      {maintained ? "Maintained" : "Old, not maintained"}
     </Tag>
   );
 }

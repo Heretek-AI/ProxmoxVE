@@ -83,11 +83,11 @@ export function InstallShowcase({ scripts }: { scripts: CatalogScript[] }) {
             <p>
               <span className="text-[hsl(172_38%_50%)]">›</span>
               {" "}
-              run
+              later:
               {" "}
               <span className="text-[hsl(40_55%_62%)]">update</span>
               {" "}
-              inside the container to upgrade later
+              keeps your settings and data
             </p>
           )}
           <p className="pt-1 text-[hsl(36_24%_86%)]">

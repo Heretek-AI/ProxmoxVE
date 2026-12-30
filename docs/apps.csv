@@ -1,0 +1,729 @@
+App,State,Why,Project,Old script,Request
+CrossWatch,Ready,,https://github.com/cenodude/crosswatch,crosswatch,#500
+Hickory DNS,Ready,,https://github.com/hickory-dns/hickory-dns,hickory-dns,
+libosmos,Ready,,https://github.com/mrsirg97-rgb/libosmos,libosmos,
+MyBibliotheca,Ready,,https://github.com/pickles4evaaaa/mybibliotheca,,#273
+NeXroll,Ready,,https://github.com/jflxcloud/nexroll,nexroll,#491
+OpenTodo,Ready,,https://github.com/opentodoapp/opentodo,,#1572
+OrbitPage,Ready,,https://github.com/paoloronco/orbitpage,orbitpage,#592
+Pulsarr,Ready,,https://github.com/jamcalli/pulsarr,pulsarr,#499
+Speakr,Ready,,https://github.com/murtaza-nasir/speakr,speakr,#535
+Traefik Manager,Ready,,https://github.com/chr0nzz/traefik-manager,traefik-manager,#550
+ViniPlay,Ready,,https://github.com/ardoviniandrea/viniplay,,#392
+VoidAuth,Ready,,https://github.com/voidauth/voidauth,voidauth,#482
+13 Foot Ladder (13ft),Waiting,ships a container setup,https://github.com/wasi-master/13ft,13-footladder,
+3proxy,Waiting,"ships a container build, setup to be written",https://github.com/3proxy/3proxy,3proxy,#561
+3X-UI (Xray-core server web panel),Waiting,ships a container setup,https://github.com/mhsanaei/3x-ui,,#1314
+4ga Boards,Waiting,ships a container setup,https://github.com/rargames/4gaboards,4gaboards,
+addy.io,Waiting,ships a container setup,https://github.com/anonaddy/docker,addy-io,
+ADS-B Feeder Image,Waiting,ships a container setup,https://github.com/dirkhh/adsb-feeder-image,adsb-feeder-image,
+ADS-B Multi Portal Feeder,Waiting,ships a container setup,https://github.com/thom-x/docker-fr24feed-piaware-dump1090,ads-b-multi-portal-feeder,
+Agent Vault credential proxy,Waiting,ships a container setup,https://github.com/infisical/agent-vault,,#1338
+Agenta,Waiting,ships a container setup,https://github.com/agenta-ai/agenta,,#1340
+"AgentField organization stack (CodeAF, SWE-AF, PR-AF)",Waiting,ships a container setup,https://github.com/agent-field/codeaf,,#1121
+AgentRail Software Factory,Waiting,ships a container setup,https://github.com/agentrail-co/software-factory,,#1115
+Agregarr,Waiting,ships a container setup,https://github.com/agregarr/agregarr,agregarr,
+AI hotspot & RSS trend monitor,Waiting,ships a container setup,https://github.com/sansan0/trendradar,,#1131
+AI knowledge base / self-maintaining wiki,Waiting,ships a container setup,https://github.com/tencent/weknora,,#1141
+AI repository wiki generator,Waiting,ships a container setup,https://github.com/asyncfuncai/deepwiki-open,,#1243
+AI-driven documentation/wiki platform,Waiting,"ships a container build, setup to be written",https://github.com/chaitin/pandawiki,,#1264
+AICON (ai-moive-studio),Waiting,ships a container setup,https://github.com/869413421/ai-moive-studio,,#1356
+AIHOT (self-hosted AI/industry hotspot site engine),Waiting,ships a container setup,https://github.com/kkkkhazix/aihot,,#1260
+Airsonic (refix) UI,Waiting,"ships a container build, setup to be written",https://github.com/tamland/airsonic-refix,,#1298
+Akvorado,Waiting,ships a container setup,https://github.com/akvorado/akvorado,akvorado,
+Alby Hub,Waiting,ships a container setup,https://github.com/getalby/hub,alby-hub albyhub,
+ANI-RSS,Waiting,"ships a container build, setup to be written",https://github.com/wushuo894/ani-rss,,#1180
+Apache HertzBeat,Waiting,ships a container setup,https://github.com/apache/hertzbeat,,#1172
+Apache SkyWalking,Waiting,ships a container setup,https://github.com/apache/skywalking,,#1238
+Apache Superset,Waiting,ships a container setup,https://github.com/apache/superset,apache-superset,
+Apereo CAS,Waiting,ships a container setup,https://github.com/apereo/cas,,#1261
+Appsmith,Waiting,ships a container setup,https://github.com/appsmithorg/appsmith,appsmith,
+Appwrite,Waiting,ships a container setup,https://github.com/appwrite/appwrite,appwrite,
+ArchiSteamFarm,Waiting,"ships a container build, setup to be written",https://github.com/justarchinet/archisteamfarm,archisteamfarm,
+ArozOS,Waiting,"ships a container build, setup to be written",https://github.com/tobychui/arozos,,#1185
+ARTEX,Waiting,ships a container setup,https://github.com/baarai/artex,,#1308
+Artwork Uploader for Plex,Waiting,ships a container setup,https://github.com/mscodemonkey/artwork-uploader-plex,artwork-uploader-for-plex,
+Atlantis (Terraform pull request automation),Waiting,ships a container setup,https://github.com/runatlantis/atlantis,,#1165
+Atom,Waiting,ships a container setup,https://github.com/rush86999/atom,,#1346
+Atuin,Waiting,"ships a container build, setup to be written",https://github.com/atuinsh/atuin,atuin,
+Aureus ERP,Waiting,ships a container setup,https://github.com/aureuserp/aureuserp,,#1163
+auto-mcs,Waiting,ships a container setup,https://github.com/macarooni-man/auto-mcs,auto-mcs,
+AutoClip,Waiting,ships a container setup,https://github.com/zhouxiaoka/autoclip,,#1326
+AutoGPT Platform,Waiting,ships a container setup,https://github.com/significant-gravitas/autogpt,,#1351
+automatic-ripping-machine,Waiting,"ships a container build, setup to be written",https://github.com/automatic-ripping-machine/automatic-ripping-machine,,#289
+AutoPVE,Waiting,ships a container setup,https://github.com/natankeddem/autopve,autopve,
+AzuraCast,Waiting,ships a container setup,https://github.com/azuracast/azuracast,azuracast,
+Backstage (Evaluation Scaffold),Waiting,ships a container setup,https://github.com/backstage/backstage,backstage,
+BeeCount Cloud,Waiting,ships a container setup,https://github.com/tnt-likely/beecount-cloud,,#1302
+BetterShift,Waiting,ships a container setup,https://github.com/pantelx/bettershift,bettershift,
+bewCloud,Waiting,ships a container setup,https://github.com/bewcloud/bewcloud,bewcloud,
+BigBlueButton,Waiting,ships a container setup,https://github.com/bigbluebutton/docker,bigbluebutton,#520
+Bindery,Waiting,"ships a container build, setup to be written",https://github.com/vavallee/bindery,,#1573
+Bluesky PDS,Waiting,ships a container setup,https://github.com/bluesky-social/pds,bluesky-pds,
+Bookshelf,Waiting,"ships a container build, setup to be written",https://github.com/pennydreadful/bookshelf,bookshelf,
+Brave Sync Server,Waiting,ships a container setup,https://github.com/brave/go-sync,brave-sync-server,#538
+Browser Use Web UI,Waiting,ships a container setup,https://github.com/browser-use/web-ui,web-ui,
+Cachet,Waiting,ships a container setup,https://github.com/cachethq/cachet,,#1333
+Cadence,Waiting,ships a container setup,https://github.com/cadence-workflow/cadence,,#1352
+Cal.com,Waiting,ships a container setup,https://github.com/calcom/cal.com,cal-com,
+Canvas LMS,Waiting,ships a container setup,https://github.com/instructure/canvas-lms,canvas-lms,
+Chainloop,Waiting,ships a container setup,https://github.com/chainloop-dev/chainloop,,#1109
+Chibisafe,Waiting,ships a container setup,https://github.com/chibisafe/chibisafe,chibisafe,
+ChiefOnboarding,Waiting,ships a container setup,https://github.com/chiefonboarding/chiefonboarding,chiefonboarding,
+Claper,Waiting,ships a container setup,https://github.com/claperco/claper,claper,
+Claude-Mem Server (beta),Waiting,ships a container setup,https://github.com/thedotmack/claude-mem,,#1219
+ClipCascade,Waiting,ships a container setup,https://github.com/sathvik-rao/clipcascade,clipcascade,
+CloudBeaver,Waiting,ships a container setup,https://github.com/dbeaver/cloudbeaver,cloudbeaver,
+Cobalt,Waiting,ships a container setup,https://github.com/imputnet/cobalt,cobalt,
+codebase-memory-mcp,Waiting,ships a container setup,https://github.com/deusdata/codebase-memory-mcp,,#1135
+Codex,Waiting,ships a container setup,https://github.com/ajslater/codex,codex,
+Convoy,Waiting,ships a container setup,https://github.com/packtrain/convoy,,#1117
+Corteza,Waiting,ships a container setup,https://github.com/cortezaproject/corteza,corteza corteza-crm,
+Crawl4AI,Waiting,ships a container setup,https://github.com/unclecode/crawl4ai,,#1128
+Crawlab,Waiting,ships a container setup,https://github.com/crawlab-team/crawlab,crawlab,
+cron-job.org,Waiting,ships a container setup,https://github.com/pschlan/cron-job.org,cron-job,
+CROW,Waiting,ships a container setup,https://github.com/crow-hq/llm-wiki-v2,,#1300
+CtrlPanel,Waiting,ships a container setup,https://github.com/ctrlpanel-gg/panel,ctrlpanel,
+Cube semantic layer,Waiting,ships a container setup,https://github.com/cube-js/cube,,#1242
+CyberPanel,Waiting,ships a container setup,https://github.com/usmannasir/cyberpanel,cyberpanel,
+Dagster,Waiting,ships a container setup,https://github.com/dagster-io/dagster,,#1247
+daloRADIUS,Waiting,ships a container setup,https://github.com/lirantal/daloradius,daloradius,
+Dasharr,Waiting,ships a container setup,https://github.com/arcadia-solutions/dasharr,dasharr,
+Dashlit,Waiting,ships a container setup,https://github.com/codewec/dashlit,dashlit,
+Davis,Waiting,ships a container setup,https://github.com/tchapi/davis,davis,
+DDEV,Waiting,ships a container setup,https://github.com/ddev/ddev,ddev,
+Deceptifeed,Waiting,"ships a container build, setup to be written",https://github.com/r-smith/deceptifeed,deceptifeed,
+Decluttarr,Waiting,"ships a container build, setup to be written",https://github.com/manimatter/decluttarr,decluttarr,
+DeepSeek Harness (dsh) Web UI,Waiting,"ships a container build, setup to be written",https://github.com/deepseek-ai/deepseek-harness,,#1218
+DeepTutor,Waiting,ships a container setup,https://github.com/hkuds/deeptutor,,#1226
+DevMind,Waiting,ships a container setup,https://github.com/warish-labs/devmind,,#1124
+Devolutions Gateway,Waiting,"ships a container build, setup to be written",https://github.com/devolutions/devolutions-gateway,devolutions-gateway devolutions-gateway-standalone,
+Dify,Waiting,ships a container setup,https://github.com/langgenius/dify,,#1125
+Diskover CE,Waiting,"ships a container build, setup to be written",https://github.com/diskoverdata/diskover-community,diskover-ce,
+DMARC Report Viewer,Waiting,ships a container setup,https://github.com/cry-inc/dmarc-report-viewer,dmarc-report-viewer,
+Doca,Waiting,ships a container setup,https://github.com/workhold/doca,,#1193
+Docker Mailserver,Waiting,ships a container setup,https://github.com/docker-mailserver/docker-mailserver,,#1155
+Dockpeek,Waiting,ships a container setup,https://github.com/dockpeek/dockpeek,,#1188
+Documize Community,Waiting,ships a container setup,https://github.com/documize/community,,#1289
+Dograh,Waiting,ships a container setup,https://github.com/dograh-hq/dograh,dograh,
+Dolt (Git for Data),Waiting,"ships a container build, setup to be written",https://github.com/dolthub/dolt,,#1150
+Dossier,Waiting,ships a container setup,https://github.com/aientech/dossier,,#1175
+Dozzle,Waiting,ships a container setup,https://github.com/amir20/dozzle,dozzle,
+Dragonfly,Waiting,ships a container setup,https://github.com/dragonflydb/dragonfly,,#1145
+Drop,Waiting,ships a container setup,https://github.com/drop-oss/drop,drop,
+DTK (Douyin/TikTok API),Waiting,ships a container setup,https://github.com/evil0ctal/douyin_tiktok_download_api,,#1241
+Ducter,Waiting,ships a container setup,https://github.com/wey-gu/ducter,,#1305
+Duplistatus,Waiting,ships a container setup,https://github.com/wsj-br/duplistatus,duplistatus,
+Ecowitt2MQTT,Waiting,ships a container setup,https://github.com/bachya/ecowitt2mqtt,ecowitt2mqtt,
+Edict (三省六部制 multi-agent orchestration),Waiting,ships a container setup,https://github.com/cft0808/edict,,#1354
+ejabberd,Waiting,ships a container setup,https://github.com/processone/ejabberd,,#1212
+Ekko Studio,Waiting,ships a container setup,https://github.com/ekkolearnai/ekko-studio,,#1353
+Element Web,Waiting,"ships a container build, setup to be written",https://github.com/element-hq/element-web,element-web,
+Enshrouded Server,Waiting,ships a container setup,https://github.com/jsknnr/enshrouded-server,enshrouded,
+Ente,Waiting,ships a container setup,https://github.com/ente-io/ente,ente-io,
+Error Pages,Waiting,"ships a container build, setup to be written",https://github.com/tarampampam/error-pages,error-pages,
+ESF (Engineering Software Factory),Waiting,ships a container setup,https://github.com/mitkox/esf,,#1112
+etcd,Waiting,ships a container setup,https://github.com/etcd-io/etcd,etcd,
+EteSync,Waiting,"ships a container build, setup to be written",https://github.com/etesync/server,etesync,
+Ever Gauzy,Waiting,ships a container setup,https://github.com/ever-co/gauzy,ever-gauzy every-gauzy,
+EveryDocs Core,Waiting,ships a container setup,https://github.com/jonashellmann/everydocs-core,,#1299
+Explo,Waiting,ships a container setup,https://github.com/lumepart/explo,,#533
+Facet,Waiting,ships a container setup,https://github.com/ncoevoet/facet,,#1196
+farmOS,Waiting,ships a container setup,https://github.com/farmos/farmos,farmos,
+Faved,Waiting,ships a container setup,https://github.com/denho/faved,faved,
+Fenrus,Waiting,"ships a container build, setup to be written",https://github.com/revenz/fenrus,fenrus,#651
+Ferron,Waiting,"ships a container build, setup to be written",https://github.com/ferronweb/ferron,ferron,
+Fider,Waiting,ships a container setup,https://github.com/getfider/fider,fider,
+FileGator,Waiting,"ships a container build, setup to be written",https://github.com/filegator/filegator,filegator,
+FileRise,Waiting,ships a container setup,https://github.com/error311/filerise,filerise,
+Firefly Pico,Waiting,ships a container setup,https://github.com/cioraneanu/firefly-pico,firefly-pico,
+Fluent Bit,Waiting,ships a container setup,https://github.com/fluent/fluent-bit,,#1169
+Fluidd,Waiting,ships a container setup,https://github.com/fluidd-core/fluidd,fluidd,
+FLUJO,Waiting,ships a container setup,https://github.com/mario-andreschak/flujo,,#1357
+FOSSBilling,Waiting,ships a container setup,https://github.com/fossbilling/fossbilling,fossbilling,
+FrankenPHP PHP app server,Waiting,"ships a container build, setup to be written",https://github.com/php/frankenphp,,#1164
+Fredy,Waiting,ships a container setup,https://github.com/orangecoding/fredy,fredy,
+Freenet,Waiting,ships a container setup,https://github.com/freenet/freenet-core,freenet,
+Freqtrade,Waiting,ships a container setup,https://github.com/freqtrade/freqtrade,freqtrade,
+FusionPBX,Waiting,"ships a container build, setup to be written",https://github.com/fusionpbx/fusionpbx,fusionpbx,
+GameHub Backlog,Waiting,ships a container setup,https://github.com/goncalojbsousa/gamehub-backlog,gamehub-backlog,
+GameVault,Waiting,ships a container setup,https://github.com/phalcode/gamevault-backend,gamevault,
+Gaseous Server,Waiting,ships a container setup,https://github.com/gaseous-project/gaseous-server,gaseous-server,
+Gerbera,Waiting,"ships a container build, setup to be written",https://github.com/gerbera/gerbera,gerbera,#553
+Git-backed wiki server,Waiting,"ships a container build, setup to be written",https://github.com/gollum/gollum,,#1253
+Glass Keep,Waiting,"ships a container build, setup to be written",https://github.com/nikunjsingh93/react-glass-keep,glass-keep,
+GNS3-Server,Waiting,"ships a container build, setup to be written",https://github.com/gns3/gns3-gui,,#258
+GoAccess,Waiting,ships a container setup,https://github.com/allinurl/goaccess,,#1153
+Gonic,Waiting,"ships a container build, setup to be written",https://github.com/sentriz/gonic,gonic,
+GPT Researcher,Waiting,ships a container setup,https://github.com/assafelovic/gpt-researcher,,#1307
+Grafana Alloy,Waiting,ships a container setup,https://github.com/grafana/alloy,grafana-alloy,
+HA-MCP (Home Assistant MCP server),Waiting,ships a container setup,https://github.com/homeassistant-ai/ha-mcp,,#1168
+Hanko,Waiting,"ships a container build, setup to be written",https://github.com/teamhanko/hanko,hanko,
+HappyDeliver,Waiting,ships a container setup,https://github.com/happydomain/happydeliver,happydeliver,
+Harbor,Waiting,ships a container setup,https://github.com/goharbor/harbor,harbor,
+Headroom,Waiting,ships a container setup,https://github.com/headroomlabs-ai/headroom,,#1223
+Hi.Events,Waiting,ships a container setup,https://github.com/hieventsdev/hi.events,hievents,
+hledger,Waiting,"ships a container build, setup to be written",https://github.com/hledgerorg/hledger,,#1177
+HolyArrs,Waiting,"ships a container build, setup to be written",https://github.com/holyarrs/holyarrs,,#1179
+homelab dashboard with iframe proxy,Waiting,ships a container setup,https://github.com/mescon/muximux,,#1191
+Homelab Diagram,Waiting,"ships a container build, setup to be written",https://github.com/goblinmine/homelab-diagram,,#1187
+Hoppscotch,Waiting,ships a container setup,https://github.com/hoppscotch/hoppscotch,,#1129
+hrfee / jfa-go,Waiting,"ships a container build, setup to be written",https://github.com/hrfee/jfa-go,hrfee-jfa-go jfa-go,
+Huginn,Waiting,ships a container setup,https://github.com/huginn/huginn,huginn,
+Huly,Waiting,ships a container setup,https://github.com/hcengineering/huly-selfhost,huly,
+Hypermind,Waiting,ships a container setup,https://github.com/lklynet/hypermind,hypermind,
+Hysteria 2 proxy/relay server,Waiting,"ships a container build, setup to be written",https://github.com/hynetworks/hysteria,,#1240
+Icinga2,Waiting,"ships a container build, setup to be written",,icinga2,#556
+Inbox Zero,Waiting,ships a container setup,https://github.com/elie222/inbox-zero,inbox-zero,
+Initiative,Waiting,ships a container setup,https://github.com/beyonders-studio/initiative,initiative initiative-native-server-package,
+IntelOwl,Waiting,ships a container setup,https://github.com/intelowlproject/intelowl,intelowl,#571
+Intercept,Waiting,ships a container setup,https://github.com/smittix/intercept,,#413
+InvoicePlane,Waiting,ships a container setup,https://github.com/invoiceplane/invoiceplane,invoiceplane,
+iperf3,Waiting,"ships a container build, setup to be written",https://github.com/esnet/iperf,iperf3,
+Ironmount,Waiting,ships a container setup,https://github.com/nicotsx/ironmount,ironmount,
+iTop,Waiting,"ships a container build, setup to be written",https://github.com/combodo/itop,itop,
+Jellyfin Vue,Waiting,"ships a container build, setup to be written",https://github.com/jellyfin/jellyfin-vue,jellyfin-vue,#471
+JellyPlex-Watched,Waiting,"ships a container build, setup to be written",https://github.com/luigi311/jellyplex-watched,jellyplex-watched,
+Jelu,Waiting,"ships a container build, setup to be written",https://github.com/bayang/jelu,jelu,
+K3s,Waiting,ships a container setup,https://github.com/k3s-io/k3s,k3s,
+KalFactory / openKals,Waiting,ships a container setup,https://github.com/kalmantic/kalfactory-core,,#1119
+Kandev,Waiting,"ships a container build, setup to be written",https://github.com/kdlbs/kandev,,#1344
+Keep (AIOps / alert management),Waiting,ships a container setup,https://github.com/keephq/keep,,#1162
+KeeWeb,Waiting,"ships a container build, setup to be written",https://github.com/keeweb/keeweb,,#1258
+Keila,Waiting,ships a container setup,https://github.com/pentacent/keila,keila,
+Kener,Waiting,ships a container setup,https://github.com/rajnandan1/kener,kener,
+Kestra workflow orchestration control plane,Waiting,ships a container setup,https://github.com/kestra-io/kestra,,#1205
+Khoj,Waiting,ships a container setup,https://github.com/khoj-ai/khoj,,#1143
+Koboldai,Waiting,ships a container setup,https://github.com/lostruins/koboldcpp,,#461
+KodExplorer,Waiting,"ships a container build, setup to be written",https://github.com/kalcaddle/kodexplorer,,#1276
+Koito,Waiting,"ships a container build, setup to be written",https://github.com/gabehf/koito,koito,
+kOlapsis uptime monitor,Waiting,ships a container setup,https://github.com/kolapsis/maintenant,,#1195
+Komf,Waiting,"ships a container build, setup to be written",https://github.com/snd-r/komf,komf komga-kavita-metadata-fetcher,
+KondoManager,Waiting,ships a container setup,https://github.com/vince844/kondomanager-free,,#1373
+Kubero,Waiting,ships a container setup,https://github.com/kubero-dev/kubero,,#1284
+Kurrier,Waiting,ships a container setup,https://github.com/kurrier-org/kurrier,kurrier,
+Kuvasz,Waiting,ships a container setup,https://github.com/kuvasz-uptime/kuvasz,,#1192
+La Suite Docs,Waiting,ships a container setup,https://github.com/suitenumerique/docs,lasuite-docs,
+La Suite Drive,Waiting,ships a container setup,https://github.com/suitenumerique/drive,,#1297
+LabCA,Waiting,ships a container setup,https://github.com/hakwerk/labca,labca,
+Lampa,Waiting,"ships a container build, setup to be written",https://github.com/yumata/lampa,lampa,
+LangGraph Harness,Waiting,ships a container setup,https://github.com/vrajpal-jhala/langgraph-harness,,#1118
+Lemma,Waiting,ships a container setup,https://github.com/lemma-work/lemma-platform,,#1110
+Lemmy,Waiting,ships a container setup,https://github.com/lemmynet/lemmy,lemmy,
+Leon personal assistant,Waiting,"ships a container build, setup to be written",https://github.com/leon-ai/leon,,#1331
+LibreBooking,Waiting,ships a container setup,https://github.com/librebooking/librebooking,librebooking,
+LightRAG,Waiting,ships a container setup,https://github.com/hkuds/lightrag,lightrag,
+Lightspeed,Waiting,ships a container setup,https://github.com/smartcomputer-ai/lightspeed,,#1111
+Linger,Waiting,ships a container setup,https://github.com/simplexai-labs/linger,,#1336
+Linux Malware Detect,Waiting,"ships a container build, setup to be written",https://github.com/rfxn/linux-malware-detect,linux-malware-detect,
+LiteLLM,Waiting,ships a container setup,https://github.com/berriai/litellm,,#1434
+LittleLink,Waiting,ships a container setup,https://github.com/sethcottle/littlelink,littlelink,
+LLM Gateway,Waiting,ships a container setup,https://github.com/theopenco/llmgateway,llm-gateway llmgateway,
+Local Deep Research,Waiting,ships a container setup,https://github.com/learningcircuit/local-deep-research,local-deep-research,
+LocalRecall,Waiting,ships a container setup,https://github.com/mudler/localrecall,localrecall,
+Logstash,Waiting,ships a container setup,https://github.com/elastic/logstash,,#1251
+Logto,Waiting,ships a container setup,https://github.com/logto-io/logto,,#1160
+Lookyloo,Waiting,ships a container setup,https://github.com/lookyloo/lookyloo,lookyloo,
+LoopForge,Waiting,ships a container setup,https://github.com/tencent/loopforge,,#1341
+Loops,Waiting,ships a container setup,https://github.com/joinloops/loops-server,loops,
+LootScraper,Waiting,"ships a container build, setup to be written",https://github.com/eikowagenknecht/lootscraper,lootscraper,
+Lopaka,Waiting,ships a container setup,https://github.com/sbrin/lopaka,,#558
+M3U Editor,Waiting,ships a container setup,https://github.com/m3ue/m3u-editor,m3u-editor,#467
+Mailu,Waiting,ships a container setup,https://github.com/mailu/mailu,mailu,
+Maity,Waiting,ships a container setup,https://github.com/oliver-zehentleitner/maity,,#1113
+Maloja,Waiting,ships a container setup,https://github.com/krateng/maloja,maloja,
+MantisBT,Waiting,"ships a container build, setup to be written",https://github.com/mantisbt/mantisbt,mantisbt,
+MausBot,Waiting,ships a container setup,https://github.com/milind-soni/openmausbot,mausbot,#634
+Mautic,Waiting,ships a container setup,https://github.com/mautic/mautic,mautic,
+MCPHub,Waiting,ships a container setup,https://github.com/samanhappy/mcphub,mcphub,
+MediaCMS,Waiting,ships a container setup,https://github.com/mediacms-io/mediacms,mediacms,#583
+mediapreviewgenerator,Waiting,ships a container setup,https://github.com/stevezau/media_preview_generator,,#1371
+MediathekViewWeb,Waiting,ships a container setup,https://github.com/mediathekview/mediathekviewweb,mediathekviewweb,
+Mem0 self-hosted server,Waiting,ships a container setup,https://github.com/mem0ai/mem0,,#1225
+Memtly,Waiting,"ships a container build, setup to be written",https://github.com/memtly/memtly.community,memtly,
+Mend Renovate,Waiting,ships a container setup,https://github.com/mend/renovate-ce-ee,mend-renovate mend-renovate-ce,
+Mercure real-time hub,Waiting,"ships a container build, setup to be written",https://github.com/dunglas/mercure,,#1176
+Mermaid Live Editor,Waiting,ships a container setup,https://github.com/mermaid-js/mermaid-live-editor,mermaid-live-editor,
+Meshery cloud-native/Kubernetes manager,Waiting,ships a container setup,https://github.com/meshery/meshery,,#1313
+MeshMonitor,Waiting,ships a container setup,https://github.com/yeraze/meshmonitor,meshmonitor,
+MikoPBX,Waiting,ships a container setup,https://github.com/mikopbx/core,,#1194
+Milvus,Waiting,ships a container setup,https://github.com/milvus-io/milvus,,#1137
+Mindwtr Cloud,Waiting,ships a container setup,https://github.com/dongdongbh/mindwtr,mindwtr-cloud,
+Mira,Waiting,"ships a container build, setup to be written",https://github.com/miracodeai/mira,mira,
+MLflow,Waiting,ships a container setup,https://github.com/mlflow/mlflow,,#1208
+MollySocket,Waiting,ships a container setup,https://github.com/mollyim/mollysocket,mollysocket,
+Moltis,Waiting,ships a container setup,https://github.com/moltis-org/moltis,moltis,
+MoneyPrinterTurbo,Waiting,ships a container setup,https://github.com/harry0703/moneyprinterturbo,,#1203
+Moodle,Waiting,ships a container setup,https://github.com/moodle/moodle,moodle,
+Movary,Waiting,ships a container setup,https://github.com/leepeuker/movary,movary,
+MrDoc,Waiting,ships a container setup,https://github.com/zmister2016/mrdoc,,#1181
+Multi-Scrobbler,Waiting,ships a container setup,https://github.com/foxxmd/multi-scrobbler,multi-scrobbler,
+MusicBrainz Server,Waiting,"ships a container build, setup to be written",https://github.com/metabrainz/musicbrainz-server,musicbrainz-server,
+Nango,Waiting,ships a container setup,https://github.com/nangohq/nango,,#1334
+nanobot,Waiting,ships a container setup,https://github.com/hkuds/nanobot,,#1134
+NATS,Waiting,"ships a container build, setup to be written",https://github.com/nats-io/nats-server,nats,
+Nautobot,Waiting,ships a container setup,https://github.com/nautobot/nautobot,nautobot,
+NeoDesk,Waiting,ships a container setup,https://github.com/neodeskapp/neodesk,neodesk,
+Netmaker,Waiting,ships a container setup,https://github.com/gravitl/netmaker,netmaker,
+Networking Toolbox,Waiting,ships a container setup,https://github.com/lissy93/networking-toolbox,networking-toolbox,
+NewsBlur,Waiting,ships a container setup,https://github.com/samuelclay/newsblur,,#511
+Nhost,Waiting,ships a container setup,https://github.com/nhost/nhost,,#1270
+NocoDB,Waiting,ships a container setup,https://github.com/nocodb/nocodb,,#1210
+Node64,Waiting,"ships a container build, setup to be written",https://github.com/ipv64net/node64,node64,
+Nomad,Waiting,"ships a container build, setup to be written",https://github.com/hashicorp/nomad,nomad,
+Notesnook,Waiting,ships a container setup,https://github.com/streetwriters/notesnook-sync-server,notesnook,
+Notifuse,Waiting,ships a container setup,https://github.com/notifuse/notifuse,notifuse,
+Nutify,Waiting,ships a container setup,https://github.com/dartsteven/nutify,nutify,
+NZBHydra 2,Waiting,ships a container setup,https://github.com/theotherp/nzbhydra2,nzbhydra2,
+OceanBase (Community Edition),Waiting,"ships a container build, setup to be written",https://github.com/oceanbase/oceanbase,,#1265
+Octelium,Waiting,"ships a container build, setup to be written",https://github.com/octelium/octelium,octelium,
+Odysseus,Waiting,ships a container setup,https://github.com/odysseus-dev/odysseus,odysseus,
+Olares,Waiting,ships a container setup,https://github.com/beclab/olares,,#1374
+onecli,Waiting,ships a container setup,https://github.com/onecli/onecli,,#1402
+OneDrive,Waiting,"ships a container build, setup to be written",https://github.com/abraunegg/onedrive,onedrive,#490
+Onyx,Waiting,ships a container setup,https://github.com/onyx-dot-app/onyx,onyx,#481
+Open Data Platform (OpenBB ODP),Waiting,ships a container setup,https://github.com/openbq-org/openbb,,#1316
+Open DroneLog,Waiting,ships a container setup,https://github.com/arpanghosh8453/open-dronelog,open-dronelog,
+Open Notebook,Waiting,ships a container setup,https://github.com/lfnovo/open-notebook,open-notebook,
+open-appsec + NGINX Proxy Manager,Waiting,ships a container setup,https://github.com/openappsec/openappsec,open-appsec,
+OpenAEV,Waiting,ships a container setup,https://github.com/openaev-platform/openaev,openaev,
+OpenClaw,Waiting,ships a container setup,https://github.com/openclaw/openclaw,openclaw,
+OpenConnector,Waiting,ships a container setup,https://github.com/oomol-lab/open-connector,,#1174
+OpenCTI,Waiting,ships a container setup,https://github.com/opencti-platform/opencti,opencti,
+OpenCut,Waiting,ships a container setup,https://github.com/opencut-app/opencut-classic,opencut,
+OpenCVE,Waiting,ships a container setup,https://github.com/opencve/opencve,opencve,
+OpenFabriq,Waiting,ships a container setup,https://github.com/openfabriq/openfabriq,,#1114
+OpenHands,Waiting,ships a container setup,https://github.com/openhands/openhands,openhands,
+OpenManus,Waiting,"ships a container build, setup to be written",https://github.com/foundationagents/openmanus,openmanus,
+OpenMRS,Waiting,ships a container setup,https://github.com/openmrs/openmrs-distro-referenceapplication,openmrs,
+opennebula,Waiting,"ships a container build, setup to be written",https://github.com/opennebula/one,,#582
+OpenOps,Waiting,ships a container setup,https://github.com/openops-cloud/openops,,#1343
+OpenRegex,Waiting,ships a container setup,https://github.com/sunnev/openregex,openregex,
+OpenReplay,Waiting,ships a container setup,https://github.com/openreplay/openreplay,openreplay,
+OpenResty Manager,Waiting,ships a container setup,https://github.com/safe3/openresty-manager,,#1294
+OpenSEO,Waiting,ships a container setup,https://github.com/every-app/open-seo,openseo,
+OpenShip,Waiting,ships a container setup,https://github.com/oblien/openship,openship,
+OpenSign,Waiting,ships a container setup,https://github.com/opensignlabs/opensign,opensign,
+OpenStatus,Waiting,ships a container setup,https://github.com/openstatushq/openstatus,,#1271
+OpenTelemetry Collector,Waiting,"ships a container build, setup to be written",https://github.com/open-telemetry/opentelemetry-collector,otel-collector,
+OpenUEM,Waiting,"ships a container build, setup to be written",https://github.com/open-uem/openuem-console,openuem,
+OpnForm,Waiting,ships a container setup,https://github.com/opnform/opnform,opnform,
+Ory Dockertest,Waiting,"ships a container build, setup to be written",https://github.com/ory/dockertest,ory-dockertest,
+Ory Hydra,Waiting,ships a container setup,https://github.com/ory/hydra,hydra ory-hydra,
+Ory Keto,Waiting,ships a container setup,https://github.com/ory/keto,keto ory-keto,
+Ory Kratos,Waiting,"ships a container build, setup to be written",https://github.com/ory/kratos,kratos ory-kratos,
+Ory Oathkeeper,Waiting,ships a container setup,https://github.com/ory/oathkeeper,oathkeeper ory-oathkeeper,
+Ory Polis,Waiting,ships a container setup,https://github.com/ory/polis,ory-polis polis,
+Overleaf,Waiting,ships a container setup,https://github.com/overleaf/overleaf,overleaf,
+Ovis (self-hosted web UI for local coding agents),Waiting,"ships a container build, setup to be written",https://github.com/ovis-sh/ovis,,#1288
+ownCloud Infinite Scale,Waiting,ships a container setup,https://github.com/owncloud/ocis,ocis,
+OwnTone,Waiting,"ships a container build, setup to be written",https://github.com/owntone/owntone-server,owntone,
+Oxidized,Waiting,"ships a container build, setup to be written",https://github.com/ytti/oxidized,oxidized,
+Packetfence,Waiting,"ships a container build, setup to be written",https://github.com/inverse-inc/packetfence,,#620
+Paisa,Waiting,"ships a container build, setup to be written",https://github.com/ananthakumaran/paisa,,#1182
+Papermerge,Waiting,ships a container setup,https://github.com/papermerge/papermerge-core,papermerge,
+PasteFerry (self-hosted signaling/TURN server + headless CLI),Waiting,ships a container setup,https://github.com/baiyuze/pasteferry,,#1197
+PentAGI,Waiting,ships a container setup,https://github.com/vxcontrol/pentagi,pentagi,
+Personal Management System (PMS),Waiting,ships a container setup,https://github.com/volmarg/personal-management-system,,#1285
+PG Back Web,Waiting,ships a container setup,https://github.com/eduardolat/pgbackweb,pgbackweb,
+Picsou,Waiting,ships a container setup,https://github.com/picsou-finance/picsou-finance,,#1576
+Piler,Waiting,ships a container setup,https://github.com/jsuto/piler,piler,
+Pingvin Share X,Waiting,ships a container setup,https://github.com/smp46/pingvin-share-x,pingvin-share-x,
+Pipped,Waiting,"ships a container build, setup to be written",https://github.com/teampiped/piped,pipped,
+Piston,Waiting,ships a container setup,https://github.com/engineer-man/piston,,#1287
+Plausible,Waiting,"ships a container build, setup to be written",https://github.com/plausible/analytics,plausible,
+Podsync,Waiting,ships a container setup,https://github.com/mxpv/podsync,,#1209
+Pomerium,Waiting,ships a container setup,https://github.com/pomerium/pomerium,pomerium,
+Postal,Waiting,ships a container setup,https://github.com/postalserver/postal,postal,
+posterizarr,Waiting,ships a container setup,https://github.com/fscorrupt/posterizarr,,#640
+prefetcharr,Waiting,"ships a container build, setup to be written",https://github.com/p-hueber/prefetcharr,prefetcharr,
+PrestaShop,Waiting,ships a container setup,https://github.com/prestashop/prestashop,prestashop,
+pretix,Waiting,"ships a container build, setup to be written",https://github.com/pretix/pretix,pretix,
+PrintBed,Waiting,"ships a container build, setup to be written",https://github.com/prosthetichead/printbed,printbed,
+product analytics platform,Waiting,ships a container setup,https://github.com/posthog/posthog,,#1329
+Product Opener,Waiting,ships a container setup,https://github.com/openfoodfacts/openfoodfacts-server,product-opener,
+Prometheus Pushgateway,Waiting,"ships a container build, setup to be written",https://github.com/prometheus/pushgateway,prometheus-pushgateway,
+Prometheus SNMP Exporter,Waiting,"ships a container build, setup to be written",https://github.com/prometheus/snmp_exporter,prometheus-snmp-exporter,
+prompts.chat (self-hosted prompt library),Waiting,ships a container setup,https://github.com/f/prompts.chat,,#1201
+ProxMenux,Waiting,"ships a container build, setup to be written",https://github.com/macrimi/proxmenux,proxmenux,
+PS3 NET Server,Waiting,"ships a container build, setup to be written",https://github.com/aldostools/ps3netsrv,ps3netsrv,
+Puter,Waiting,ships a container setup,https://github.com/heyputer/puter,puter,
+PuzzleSkills,Waiting,ships a container setup,https://github.com/puzzle/skills,,#480
+Pydio Cells Home,Waiting,ships a container setup,https://github.com/pydio/cells,pydio-cells-home,#541
+QuestDB,Waiting,"ships a container build, setup to be written",https://github.com/questdb/questdb,questdb,
+Quickwit,Waiting,ships a container setup,https://github.com/quickwit-oss/quickwit,,#1214
+Quivr,Waiting,ships a container setup,https://github.com/the-vibe-company/quivr,,#1215
+RackPeek,Waiting,ships a container setup,https://github.com/timmoth/rackpeek,rackpeek,
+RAGFlow,Waiting,ships a container setup,https://github.com/infiniflow/ragflow,ragflow,
+Ralph,Waiting,ships a container setup,https://github.com/allegro/ralph,ralph,
+Raspberrymatic,Waiting,"ships a container build, setup to be written",https://github.com/openccu/openccu,raspberrymatic,
+rathole,Waiting,"ships a container build, setup to be written",https://github.com/rathole-org/rathole,,#1252
+Readur,Waiting,ships a container setup,https://github.com/readur/readur,readur,
+Resume Matcher,Waiting,ships a container setup,https://github.com/srbhr/resume-matcher,,#1321
+RoboSats Client,Waiting,ships a container setup,https://github.com/robosats/robosats,robosats,
+Rocket.Chat,Waiting,ships a container setup,https://github.com/rocketchat/rocket.chat,rocketchat,
+Rotki,Waiting,"ships a container build, setup to be written",https://github.com/rotki/rotki,rotki,
+Rundeck,Waiting,ships a container setup,https://github.com/rundeck/rundeck,rundeck,
+Rybbit,Waiting,ships a container setup,https://github.com/rybbit-io/rybbit,rybbit,#249
+Sablier,Waiting,ships a container setup,https://github.com/sablierapp/sablier,,#1184
+SafeLine,Waiting,ships a container setup,https://github.com/chaitin/safeline,safeline safeline-waf,
+Saleor,Waiting,ships a container setup,https://github.com/saleor/saleor,saleor,
+Saltcorn,Waiting,ships a container setup,https://github.com/saltcorn/saltcorn,saltcorn,
+Scriberr,Waiting,ships a container setup,https://github.com/rishikanthc/scriberr,scriberr,
+Scrob,Waiting,ships a container setup,https://github.com/ellite/scrob,scrob,
+self-hosted link archive,Waiting,ships a container setup,https://github.com/kovah/linkace,,#1206
+Senaite LIMS,Waiting,ships a container setup,https://github.com/senaite/senaite.docker,senaite,
+Sentry,Waiting,ships a container setup,https://github.com/getsentry/self-hosted,sentry,
+ServerBox Monitor,Waiting,ships a container setup,https://github.com/lollipopkit/serverbox,,#1166
+serviette,Waiting,ships a container setup,https://github.com/pathwaycom/serviette,,#1132
+Shadowbroker,Waiting,ships a container setup,https://github.com/bigbodycobain/shadowbroker,shadowbroker,#567
+Sharkord,Waiting,"ships a container build, setup to be written",https://github.com/sharkord/sharkord,sharkord,
+Shelf.nu,Waiting,ships a container setup,https://github.com/shelf-nu/shelf.nu,shelfnu,
+Shellhub,Waiting,ships a container setup,https://github.com/shellhub-io/shellhub,shellhub,
+Shipfox,Waiting,ships a container setup,https://github.com/shipfoxhq/shipfox,,#1120
+Shuffle,Waiting,ships a container setup,https://github.com/shuffle/shuffle,shuffle,
+Signal CLI REST API,Waiting,ships a container setup,https://github.com/bbernhard/signal-cli-rest-api,signal-cli-rest-api,
+SillyTavern,Waiting,ships a container setup,https://github.com/sillytavern/sillytavern,sillytavern,
+Sim Studio,Waiting,ships a container setup,https://github.com/simstudioai/sim,sim-studio,
+SimpleX Chat,Waiting,ships a container setup,https://github.com/simplex-chat/simplex-chat,simplex-chat,
+SimpleX XFTP/SMP,Waiting,ships a container setup,https://github.com/simplex-chat/simplexmq,simplex-xftp simplex-xftp-server,
+SiYuan,Waiting,"ships a container build, setup to be written",https://github.com/siyuan-note/siyuan,siyuan,
+SkillServer (In Development),Waiting,"ships a container build, setup to be written",https://github.com/mudler/skillserver,skillserver,
+SmartDNS,Waiting,"ships a container build, setup to be written",https://github.com/pymumu/smartdns,,#1213
+SmarterRouter,Waiting,ships a container setup,https://github.com/peva3/smarterrouter,,#1303
+smtp4dev,Waiting,ships a container setup,https://github.com/rnwood/smtp4dev,smtp4dev,
+Snapcast,Waiting,"ships a container build, setup to be written",https://github.com/badaix/snapcast,snapcast,
+SoftEther VPN Server,Waiting,ships a container setup,https://github.com/softethervpn/softethervpn,,#1319
+SolidPing,Waiting,ships a container setup,https://github.com/fclairamb/solidping,,#1198
+Sonar LLM inference engine,Waiting,ships a container setup,https://github.com/dphnai/sonar,,#1189
+Songloft,Waiting,"ships a container build, setup to be written",https://github.com/songloft-org/songloft,,#1186
+spotDL,Waiting,ships a container setup,https://github.com/spotdl/spotify-downloader,spotdl,
+Spotisub,Waiting,ships a container setup,https://github.com/blastbeng/spotisub,spotisub,
+Spotweb,Waiting,ships a container setup,https://github.com/spotweb/spotweb,spotweb,
+SRS (Simple Realtime Server),Waiting,"ships a container build, setup to be written",https://github.com/ossrs/srs,,#1146
+Start9,Waiting,"ships a container build, setup to be written",https://github.com/start9labs/start-os,start9,
+SteVe,Waiting,ships a container setup,https://github.com/steve-community/steve,steve,
+Streama,Waiting,ships a container setup,https://github.com/streamaserver/streama,,#1268
+Sun-Panel,Waiting,ships a container setup,https://github.com/hslr-s/sun-panel,,#1278
+Suna,Waiting,ships a container setup,https://github.com/kortix-ai/companyos,suna,
+Supabase,Waiting,ships a container setup,https://github.com/supabase/supabase,supabase,
+SuperPlane,Waiting,ships a container setup,https://github.com/superplanehq/superplane,,#1108
+SuperTokens Core,Waiting,ships a container setup,https://github.com/supertokens/supertokens-core,,#1249
+SurrealDB,Waiting,ships a container setup,https://github.com/surrealdb/surrealdb,surrealdb,
+Switchyard,Waiting,ships a container setup,https://github.com/nvidia-nemo/switchyard,switchyard,
+szurubooru,Waiting,ships a container setup,https://github.com/rr-/szurubooru,szurubooru,#557
+T-Pot multi-honeypot platform,Waiting,ships a container setup,https://github.com/telekom-security/tpotce,,#1267 #505
+Tactical RMM,Waiting,ships a container setup,https://github.com/amidaware/tacticalrmm,tacticalrmm,
+Tares,Waiting,ships a container setup,https://github.com/glassflow/tares,,#1116
+TDengine,Waiting,ships a container setup,https://github.com/taosdata/tdengine,,#1149
+Temps,Waiting,ships a container setup,https://github.com/gotempsh/temps,temps,
+TeslaLogger,Waiting,ships a container setup,https://github.com/bassmaster187/teslalogger,teslalogger,
+Thanos,Waiting,"ships a container build, setup to be written",https://github.com/thanos-io/thanos,,#1322
+theme.park,Waiting,ships a container setup,https://github.com/themepark-dev/theme.park,,#1323
+Timeful,Waiting,ships a container setup,https://github.com/schej-it/timeful,timeful,#534
+TimeTracker,Waiting,ships a container setup,https://github.com/drytrix/timetracker,timetracker,
+Tiny Tiny RSS,Waiting,ships a container setup,https://github.com/tt-rss/tt-rss,ttrss,
+tldraw,Waiting,ships a container setup,https://github.com/tldraw/tldraw,tldraw,
+ToolJet,Waiting,ships a container setup,https://github.com/tooljet/tooljet,,#1139
+Toonflow,Waiting,ships a container setup,https://github.com/hbai-ltd/toonflow-app,,#1151
+Trailarr,Waiting,"ships a container build, setup to be written",https://github.com/trailarr/trailarr,trailarr,
+Transmission OpenVPN,Waiting,ships a container setup,https://github.com/haugene/docker-transmission-openvpn,transmission-vpn,#321
+Trigger.dev,Waiting,ships a container setup,https://github.com/triggerdotdev/trigger.dev,,#1246
+Trina AX,Waiting,ships a container setup,https://github.com/trina-app/trina-ax,,#1296
+Trivy,Waiting,ships a container setup,https://github.com/aquasecurity/trivy,trivy,
+Tuwunel,Waiting,ships a container setup,https://github.com/matrix-construct/tuwunel,tuwunel,
+Twitch Channel Points Miner,Waiting,"ships a container build, setup to be written",https://github.com/rdavydov/twitch-channel-points-miner-v2,twitch-miner,#532
+txtai semantic search / RAG API,Waiting,"ships a container build, setup to be written",https://github.com/neuml/txtai,,#1161
+Tyk Gateway (Open Source API & AI Gateway),Waiting,ships a container setup,https://github.com/tyktechnologies/tyk,,#1216
+Unpoller,Waiting,ships a container setup,https://github.com/unpoller/unpoller,unpoller,#526
+Uptimy Agent,Waiting,ships a container setup,https://github.com/uptimy/agent,,#1306
+Urlaubsverwaltung,Waiting,ships a container setup,https://github.com/urlaubsverwaltung/urlaubsverwaltung,urlaubsverwaltung,
+v2rayA,Waiting,"ships a container build, setup to be written",https://github.com/v2raya/v2raya,v2raya,
+VaulTLS,Waiting,ships a container setup,https://github.com/7ritn/vaultls,vaultls,
+Vector,Waiting,ships a container setup,https://github.com/vectordotdev/vector,,#1217
+Virtual ONVIF Server,Waiting,"ships a container build, setup to be written",https://github.com/daniela-hase/onvif-server,onvif-server,
+VoucherVault,Waiting,ships a container setup,https://github.com/l4rm4nd/vouchervault,vouchervault,
+WAHA,Waiting,ships a container setup,https://github.com/devlikeapro/waha,waha,
+Web OpenDroneMap,Waiting,ships a container setup,https://github.com/webodm/webodm,web-opendronemap,
+Web Studio,Waiting,ships a container setup,https://github.com/webstudio-is/webstudio,web-studio webstudio,
+What's Up Docker (WUD),Waiting,ships a container setup,https://github.com/getwud/wud,what-s-up-docker-wud whats-up-docker,
+WiFi CSI sensing and Home Assistant bridge,Waiting,ships a container setup,https://github.com/ruvnet/ruview,,#1221
+Windows in Docker,Waiting,ships a container setup,https://github.com/dockur/windows,,#1228
+WireHole,Waiting,ships a container setup,https://github.com/iamstoxe/wirehole,,#1280
+Withings Sync,Waiting,"ships a container build, setup to be written",https://github.com/jaroslawhartman/withings-sync,withings-sync,
+World Monitor,Waiting,ships a container setup,https://github.com/koala73/worldmonitor,,#1127
+World Wide View,Waiting,ships a container setup,https://github.com/silvertakana/worldwideview,,#597
+WPPConnect Server,Waiting,ships a container setup,https://github.com/wppconnect-team/wppconnect-server,wppconnect,#91
+WYGIWYH,Waiting,ships a container setup,https://github.com/eitchtee/wygiwyh,wygiwyh,
+Xray proxy core server/client,Waiting,"ships a container build, setup to be written",https://github.com/xtls/xray-core,,#1230
+Yac Reader Library,Waiting,"ships a container build, setup to be written",https://github.com/yacreader/yacreader,yac-reader,
+yao,Waiting,"ships a container build, setup to be written",https://github.com/yaoapp/yao,yao,
+Yuxi enterprise knowledge-agent platform (RAG + KG + multi-agent),Waiting,ships a container setup,https://github.com/xerrors/yuxi,,#1274
+Zenko CloudServer,Waiting,ships a container setup,https://github.com/scality/cloudserver,,#1318
+Zettelrobbe,Waiting,ships a container setup,https://github.com/admonstrator/zettelrobbe,zettelrobbe,
+Zigbee2MQTT Windfront,Waiting,ships a container setup,https://github.com/nerivec/zigbee2mqtt-windfront,windfront,
+ZLMediaKit MediaServer,Waiting,"ships a container build, setup to be written",https://github.com/zlmediakit/zlmediakit,,#1245
+ZoneMinder,Waiting,"ships a container build, setup to be written",https://github.com/zoneminder/zoneminder,zoneminder,#566
+zrok,Waiting,ships a container setup,https://github.com/openziti/zrok,,#1281
+Zurg,Waiting,ships a container setup,https://github.com/debridmediamanager/zurg-public,zurg,
+µTask (uTask),Waiting,ships a container setup,https://github.com/ovh/utask,,#1345
+ActivityWatch,Later,"no container setup, needs a download or build",https://github.com/activitywatch/activitywatch,activitywatch,
+AI-Playground,Later,"no container setup, needs a download or build",https://github.com/intel/ai-playground,ai-playground,
+Akaunting,Later,"no container setup, needs a download or build",https://github.com/akaunting/akaunting,,#1266
+Artlite,Later,"no container setup, needs a download or build",https://github.com/artlite-project/artlite,artlite,
+AutoSubs,Later,"no container setup, needs a download or build",https://github.com/tmoroney/auto-subs,autosubs,
+Browser-Use Factory (Open Factory),Later,"no container setup, needs a download or build",https://github.com/browser-use/factory,,#1123
+Cacti,Later,needs a graphics card or is very large,https://github.com/cacti/cacti,cacti,
+Chandra OCR,Later,"no container setup, needs a download or build",https://github.com/datalab-to/chandra,chandra-ocr,
+Colibri,Later,needs a graphics card or is very large,https://github.com/justvugg/colibri,colibri,
+ColliePWA (self-hosted mobile PWA for terminal AI agents),Later,"no container setup, needs a download or build",https://github.com/altans/collie,,#1291
+CosyVoice (Fun-CosyVoice3),Later,needs a graphics card or is very large,https://github.com/qwenaudio/cosyvoice,,#1317
+Crucible,Later,needs a graphics card or is very large,https://github.com/jaedync/crucible-strix-halo,crucible strix-inference,
+DeepDetect,Later,needs a graphics card or is very large,https://github.com/jolibrain/deepdetect,deepdetect,
+Determinflow,Later,"no container setup, needs a download or build",https://github.com/alikon-art/determinflow,,#1355
+Distributed Llama,Later,"no container setup, needs a download or build",https://github.com/b4rtaz/distributed-llama,distributed-llama,#416
+Docusaurus,Later,"no container setup, needs a download or build",https://github.com/meta/docusaurus,docusaurus,
+ebook2audiobook,Later,needs a graphics card or is very large,https://github.com/drewthomasson/ebook2audiobook,ebook2audiobook,
+EXO,Later,"no container setup, needs a download or build",https://github.com/exo-explore/exo,exo,
+Fail2Ban,Later,"no container setup, needs a download or build",https://github.com/fail2ban/fail2ban,fail2ban,#568
+Fluentd,Later,"no container setup, needs a download or build",https://github.com/fluent/fluentd,,#1255
+FOG Project,Later,"no container setup, needs a download or build",https://github.com/fogproject/fogproject,fog-project,
+GenieACS,Later,"no container setup, needs a download or build",https://github.com/genieacs/genieacs,genieacs,
+Get_iPlayer,Later,"no container setup, needs a download or build",https://github.com/get-iplayer/get_iplayer,get-iplayer,
+GPT-SoVITS WebUI/API,Later,needs a graphics card or is very large,https://github.com/bilibili/gpt-sovits,,#1200
+GSQHalo.cpp,Later,needs a graphics card or is very large,https://github.com/aristo94/gsqhalo.cpp,gsqhalo,
+Gufo,Later,needs a graphics card or is very large,https://github.com/gufo-org/gufo,gufo,
+halogen inference server for AMD Strix Halo,Later,needs a graphics card or is very large,https://github.com/peonist-ai/halogen-flash-server,,#1292
+Homechart,Later,"no container setup, needs a download or build",https://github.com/candiddev/homechart,homechart,
+HumHub,Later,"no container setup, needs a download or build",https://github.com/humhub/humhub,humhub,
+IDURAR ERP/CRM,Later,"no container setup, needs a download or build",https://github.com/idurar/idurar-erp-crm,,#1272
+IndexTTS,Later,needs a graphics card or is very large,https://github.com/index-tts/index-tts,,#1311
+InvokeAI,Later,needs a graphics card or is very large,https://github.com/invoke-ai/invokeai,invokeai,
+iRedMail,Later,"no container setup, needs a download or build",https://github.com/iredmail/iredmail,iredmail,
+Janitorr,Later,"no container setup, needs a download or build",https://github.com/schaka/janitorr,janitorr,
+Kyojin,Later,needs a graphics card or is very large,https://github.com/yamz-labs/kyojin,kyojin,
+LifeForge,Later,"no container setup, needs a download or build",https://github.com/lifeforge-app/lifeforge,lifeforge,
+lightweight Node.js wiki server,Later,"no container setup, needs a download or build",https://github.com/tiddlywiki/tiddlywiki5,,#1273
+LinuxGSM,Later,"no container setup, needs a download or build",https://github.com/gameservermanagers/linuxgsm,linuxgsm,
+LLaMA-Factory,Later,needs a graphics card or is very large,https://github.com/hiyouga/llamafactory,,#1130
+llama.cpp Server,Later,needs a graphics card or is very large,https://github.com/ggml-org/llama.cpp,llamacpp,
+Mermaid,Later,"no container setup, needs a download or build",https://github.com/mermaid-js/mermaid,mermaid,
+MISP,Later,"no container setup, needs a download or build",https://github.com/misp/misp,misp,
+Mixpost,Later,"no container setup, needs a download or build",https://github.com/inovector/mixpost,,#503
+MythTV,Later,needs a graphics card or is very large,https://github.com/mythtv/mythtv,mythtv,
+Nexus Repository,Later,"no container setup, needs a download or build",https://github.com/sonatype/nexus-public,nexus,
+NoMoreHappyPath,Later,"no container setup, needs a download or build",https://github.com/nomorehappypath/nomorehappypath,,#1122
+OCS Inventory NG,Later,"no container setup, needs a download or build",https://github.com/ocsinventory-ng/ocsinventory-server-backend-rework,ocs-inventory-ng,
+OpenCreator,Later,"no container setup, needs a download or build",https://github.com/krillinai/opencreator,,#1250
+OpenLiteSpeed,Later,"no container setup, needs a download or build",https://github.com/litespeedtech/openlitespeed,openlitespeed,
+OpenWebRX+ LXC,Later,"no container setup, needs a download or build",https://github.com/luarvique/ppa,,#263
+osTicket,Later,"no container setup, needs a download or build",https://github.com/osticket/osticket,osticket,
+Patchman,Later,"no container setup, needs a download or build",https://github.com/furlongm/patchman,patchman,
+Peergos,Later,"no container setup, needs a download or build",https://github.com/peergos/peergos,peergos,
+Phalcode GV App,Later,"no container setup, needs a download or build",https://github.com/phalcode/gamevault-app,,#529
+Phanpy,Later,"no container setup, needs a download or build",https://github.com/cheeaun/phanpy,phanpy,
+phpIPAM,Later,"no container setup, needs a download or build",https://github.com/phpipam/phpipam,phpipam,
+Pixelle Video,Later,needs a graphics card or is very large,https://github.com/ath-maas/pixelle-video,,#1235
+PS3 NET Server,Later,"no container setup, needs a download or build",https://github.com/aldostools/webman-mod,ps3-net-server,
+pyVideoTrans,Later,needs a graphics card or is very large,https://github.com/jianchang512/pyvideotrans,,#1204
+RE-Agent,Later,"no container setup, needs a download or build",https://github.com/morluto/rea,re-agent,
+Reticulum,Later,"no container setup, needs a download or build",https://github.com/markqvist/reticulum,reticulum,
+RIPE ATLAS software probe,Later,"no container setup, needs a download or build",https://github.com/ripe-ncc/ripe-atlas-probe-doc,,#589
+RTL-433,Later,"no container setup, needs a download or build",https://github.com/merbanan/rtl_433,rtl-433 rtl433,
+rTorrent + ruTorrent,Later,"no container setup, needs a download or build",https://github.com/rakshasa/rtorrent,rtorrent,#159
+Ruach Studio,Later,needs a graphics card or is very large,https://github.com/igrbible/ruach_studio,,#1304
+SeaFile,Later,"no container setup, needs a download or build",https://github.com/haiwen/seafile,seafile seafile-pro,
+Security Onion,Later,"no container setup, needs a download or build",https://github.com/security-onion-solutions/securityonion,security-onion,
+Strata,Later,needs a graphics card or is very large,https://github.com/niko1221/strata,strata,
+Sunshine,Later,"no container setup, needs a download or build",https://github.com/lizardbyte/sunshine,,#283
+SupoClip,Later,needs a graphics card or is very large,https://github.com/fujiwarachoki/supoclip,supoclip,
+Suwayomi-Server,Later,"no container setup, needs a download or build",https://github.com/suwayomi/suwayomi-server,suwayomi suwayomi-server,
+SwarmUI,Later,needs a graphics card or is very large,https://github.com/mcmonkeyprojects/swarmui,swarmui,
+Telerising API,Later,"no container setup, needs a download or build",https://github.com/sunsettrack4/telerising-api,telerising,
+TextGen,Later,needs a graphics card or is very large,https://github.com/oobabooga/text-generation-webui,textgen,
+Theengs Bluetooth Proxy,Later,"no container setup, needs a download or build",https://github.com/theengs/gateway,theengs-bluetooth-proxy theengs-gateway,
+Tinyproxy,Later,"no container setup, needs a download or build",https://github.com/tinyproxy/tinyproxy,tinyproxy,
+TYPO3,Later,"no container setup, needs a download or build",https://github.com/typo3/typo3,typo3,
+VDO.Ninja,Later,"no container setup, needs a download or build",https://github.com/steveseguin/vdo.ninja,vdo-ninja,
+Venus OS,Later,"no container setup, needs a download or build",https://github.com/victronenergy/venus,venus-os,
+Video2X,Later,needs a graphics card or is very large,https://github.com/k4yt3x/video2x,video2x,
+vLLM-Omni,Later,needs a graphics card or is very large,https://github.com/vllm-project/vllm-omni,vllm-omni,#470
+Voice-Pro,Later,needs a graphics card or is very large,https://github.com/abus-aikorea/voice-pro,,#1257
+VoiceStudio,Later,needs a graphics card or is very large,https://github.com/debpalash/voicestudio,,#1126
+VoxCPM2,Later,needs a graphics card or is very large,https://github.com/openbmb/voxcpm,,#1211
+Whishper,Later,needs a graphics card or is very large,https://github.com/pluja/anysub,whishper,
+Whisper ASR Webservice,Later,needs a graphics card or is very large,https://github.com/ahmetoner/whisper-asr-webservice,whisper-asr-webservice,
+whisper.cpp (whisper-server / whisper-cli),Later,needs a graphics card or is very large,https://github.com/ggml-org/whisper.cpp,,#1133
+Wishthis,Later,"no container setup, needs a download or build",https://github.com/wishthis/wishthis,wishthis,
+Wolf,Later,"no container setup, needs a download or build",https://github.com/games-on-whales/wolf,wolf,
+XBackBone,Later,"no container setup, needs a download or build",https://github.com/sergix44/xbackbone,xbackbone,
+XMRig,Later,"no container setup, needs a download or build",https://github.com/xmrig/xmrig,xmrig,
+AgentsView,To check,"still maintained, setup not looked at yet",https://github.com/kenn-io/agentsview,agentsview,
+AirDC++,To check,"still maintained, setup not looked at yet",https://github.com/airdcpp-web/airdcpp-webclient,airdcpp,#88
+Apache Zeppelin,To check,project link not found automatically,,apache-zeppelin,
+Apache Zeppelin,To check,project link not found automatically,,zeppelin,
+BIND9,To check,project link not found automatically,,bind9,
+Cloudflare Mesh,To check,project link not found automatically,,cloudflare-mesh,
+Drupal CMS,To check,project link not found automatically,,drupal,
+Frappe CRM,To check,"still maintained, setup not looked at yet",https://github.com/frappe/hrms,frappe-crm frappe-hr,
+Free Games Claimer,To check,"still maintained, setup not looked at yet",https://github.com/vogler/free-games-claimer,free-games-claimer,
+Friendica,To check,"still maintained, setup not looked at yet",https://github.com/friendica/friendica,friendica,
+GitLab Runner,To check,project link not found automatically,,gitlab-runner,
+GNU Health,To check,project link not found automatically,,gnu-health,
+GoToSocial,To check,project link not found automatically,,gotosocial,
+Graphite,To check,"still maintained, setup not looked at yet",https://github.com/graphite-project/graphite-web,graphite,
+Greenbone (GVM),To check,project link not found automatically,,greenbone,
+HashiCorp Consul,To check,project link not found automatically,,consul,
+HashiCorp Vault,To check,project link not found automatically,,hashicorp-vault,
+HashiCorp Vault,To check,project link not found automatically,,vault,
+HestiaCP,To check,"still maintained, setup not looked at yet",https://github.com/hestiacp/hestiacp,hestiacp,
+i2pd,To check,"still maintained, setup not looked at yet",https://github.com/PurpleI2P/i2pd,i2pd,
+Icecast,To check,project link not found automatically,,icecast,
+imgproxy,To check,project link not found automatically,,imgproxy,
+ISC Kea DHCP,To check,project link not found automatically,,kea-dhcp,
+ISC Kea DHCP + Stork,To check,project link not found automatically,,isc-kea-dhcp-stork,
+ISC Stork,To check,project link not found automatically,,stork,
+Koha,To check,"still maintained, setup not looked at yet",https://github.com/koha-community/Koha,koha,
+Minecraft Server,To check,project link not found automatically,,minecraft-server,
+MiniDash,To check,project link not found automatically,,minidash,
+Mopidy,To check,"still maintained, setup not looked at yet",https://github.com/mopidy/mopidy,mopidy,
+myDrive,To check,"still maintained, setup not looked at yet",https://github.com/subnub/mydrive,mydrive,
+Mysterium Network Node,To check,"still maintained, setup not looked at yet",https://github.com/mysteriumnetwork/node,mysterium mysterium-network-node,
+OpenSearch,To check,project link not found automatically,,opensearch,
+OpenVAS (GVM),To check,project link not found automatically,,openvas,
+OpenWebRX+,To check,"still maintained, setup not looked at yet",https://github.com/luarvique/openwebrx,openwebrx,
+OPSI,To check,project link not found automatically,,opsi,
+Psono,To check,project link not found automatically,,psono,
+Request Tracker,To check,project link not found automatically,,request-tracker,
+RIPE Atlas,To check,project link not found automatically,,ripe-atlas,
+RStudio Server,To check,project link not found automatically,,r-studio-server,
+SOGo,To check,"still maintained, setup not looked at yet",https://github.com/Alinto/sogo,sogo,
+Taiga,To check,"still maintained, setup not looked at yet",https://github.com/taigaio/taiga-docker,taiga,
+Tor Node,To check,project link not found automatically,,tor-node,
+Tryton,To check,project link not found automatically,,tryton,
+UnoPim,To check,"still maintained, setup not looked at yet",https://github.com/unopim/unopim,unopim,
+YaCy,To check,"still maintained, setup not looked at yet",https://github.com/yacy/yacy_search_server,yacy,
+ZNC,To check,"still maintained, setup not looked at yet",https://github.com/znc/znc,znc,
+ZTNet,To check,"still maintained, setup not looked at yet",https://github.com/sinamics/ztnet,ztnet,
+Activepieces,Left out,community-scripts has it: activepieces,https://github.com/activepieces/activepieces,,#1148
+AirConnect,Left out,community-scripts has it: airconnect,https://github.com/philippe44/airconnect,,#552
+Alexandrie,Left out,community-scripts has it: alexandrie,https://github.com/smaug6739/alexandrie,,
+Arkade,Left out,"command-line tool, desktop program or library",https://github.com/alexellis/arkade,,#1283
+ast-grep,Left out,"command-line tool, desktop program or library",https://github.com/ast-grep/ast-grep,,#1199
+AudioMuse,Left out,community-scripts has it: audiomuse-ai,https://github.com/neptunehub/audiomuse-ai,,#502
+AutoRAG Agent / @autorag/librarian (local-first RAG CLI + MCP server),Left out,"command-line tool, desktop program or library",https://github.com/marker-inc-korea/autorag,,#1277
+Autoscale VM/LXC,Left out,"command-line tool, desktop program or library",https://github.com/fabriziosalmi/proxmox-lxc-autoscale,,#61
+Bambu Studio,Left out,"command-line tool, desktop program or library",https://github.com/bambulab/bambustudio,,#476
+bat,Left out,"command-line tool, desktop program or library",https://github.com/sharkdp/bat,,#1227
+bita (differential file sync over plain HTTP),Left out,"command-line tool, desktop program or library",https://github.com/oll3/bita,,#1301
+Blinko,Left out,community-scripts has it: blinko,https://github.com/blinkospace/blinko,,
+Boilerplates CLI,Left out,"command-line tool, desktop program or library",https://github.com/christianlempa/boilerplates,,#1309
+Browserless,Left out,community-scripts has it: browserless,https://github.com/browserless/browserless,,
+Bulwark Mail,Left out,community-scripts has it: bulwark,https://github.com/bulwarkmail/webmail,,
+ByteChef,Left out,community-scripts has it: bytechef,https://github.com/bytechefhq/bytechef,,#1342
+Casdoor,Left out,community-scripts has it: casdoor,https://github.com/casdoor/casdoor,,#1159
+ChartDB,Left out,community-scripts has it: chartdb,https://github.com/chartdb/chartdb,,#486
+Cleanuperr,Left out,community-scripts has it: cleanuparr,https://github.com/flmorg/cleanuperr,,#271
+CML (Continuous Machine Learning),Left out,"command-line tool, desktop program or library",https://github.com/iterative/cml,,#1337
+code-server,Left out,community-scripts has it: coder-code-server,https://github.com/coder/code-server,,
+CodeProject.AI Server,Left out,abandoned by its makers,https://github.com/codeproject/codeproject.ai-server,,
+Coder (self-hosted cloud development environments),Left out,community-scripts has it: coder,https://github.com/coder/coder,,#1156
+Codewhale,Left out,"command-line tool, desktop program or library",https://github.com/codewhale-hq/codewhale,,#1233
+Convex,Left out,community-scripts has it: convex,https://github.com/get-convex/convex-backend,,#497
+croc,Left out,"command-line tool, desktop program or library",https://github.com/schollz/croc,,#1140
+CyberChef,Left out,community-scripts has it: cyberchef,https://github.com/gchq/cyberchef,,
+darktable,Left out,"command-line tool, desktop program or library",https://github.com/darktable-org/darktable,,#483
+Dashy,Left out,community-scripts has it: dashy,https://github.com/lissy93/dashy,,
+dbt data transformation engine,Left out,"command-line tool, desktop program or library",https://github.com/dbt-labs/dbt,,#1254
+DBX,Left out,"command-line tool, desktop program or library",https://github.com/t8y2/dbx,,#1234
+Docling,Left out,community-scripts has it: docling-serve,https://github.com/docling-project/docling,,#1224
+Docsify,Left out,"command-line tool, desktop program or library",https://github.com/docsifyjs/docsify,,#1330
+doit,Left out,"command-line tool, desktop program or library",https://github.com/pydoit/doit,,#1347
+DuckDB,Left out,"command-line tool, desktop program or library",https://github.com/duckdb/duckdb,,#1138
+ExcaliDash,Left out,community-scripts has it: excalidash,https://github.com/zimengxiong/excalidash,,
+faster-whisper,Left out,"command-line tool, desktop program or library",https://github.com/systran/faster-whisper,,#610
+fastlane,Left out,"command-line tool, desktop program or library",https://github.com/fastlane/fastlane,,#1231
+Files Gallery,Left out,abandoned by its makers,https://github.com/mjau-mjau/files.photo.gallery,,
+Git Credential Manager,Left out,"command-line tool, desktop program or library",https://github.com/git-ecosystem/git-credential-manager,,#1269
+GitHub CLI (gh),Left out,"command-line tool, desktop program or library",https://github.com/cli/cli,,#1229
+GitHub Self-Hosted Runner,Left out,community-scripts has it: github-runner,https://github.com/actions/runner,,
+GNS3,Left out,community-scripts has it: gns3,https://github.com/gns3/gns3-server,,#629
+Graphify,Left out,"command-line tool, desktop program or library",https://github.com/graphify-labs/graphify,,#1327
+Headphones,Left out,abandoned by its makers,https://github.com/rembo10/headphones,,
+Hermes Agent,Left out,community-scripts has it: hermesagent,,,#1570
+Hindsight,Left out,community-scripts has it: hindsight,https://github.com/hindsightai/hindsight,,#1387
+HyperFrames,Left out,"command-line tool, desktop program or library",https://github.com/heygen-com/hyperframes,,#1310
+Immich Power Tools,Left out,community-scripts has it: immich-power-tools,https://github.com/immich-power-tools/immich-power-tools,,
+Infracost cloud-cost CLI,Left out,"command-line tool, desktop program or library",https://github.com/infracost/infracost,,#1259
+"IPsec/L2TP, Cisco IPsec and IKEv2 VPN server",Left out,"command-line tool, desktop program or library",https://github.com/hwdsl2/setup-ipsec-vpn,,#1236
+jrnl (command-line journal),Left out,"command-line tool, desktop program or library",https://github.com/jrnl-org/jrnl,,#1275
+JumpServer,Left out,community-scripts has it: jumpserver,https://github.com/jumpserver/jumpserver,,
+K3sup,Left out,"command-line tool, desktop program or library",https://github.com/alexellis/k3sup,,#1173
+k9s,Left out,"command-line tool, desktop program or library",https://github.com/derailed/k9s,,#1144
+Kali Linux,Left out,community-scripts has it: kalilinux-vm,,,
+Kiln AI,Left out,"command-line tool, desktop program or library",https://github.com/kiln-ai/kiln,,#1279
+Kingfisher secret scanner,Left out,"command-line tool, desktop program or library",https://github.com/mongodb/kingfisher,,#1190
+Langfuse,Left out,community-scripts has it: langfuse,https://github.com/langfuse/langfuse,,#1142
+lego ACME client,Left out,"command-line tool, desktop program or library",https://github.com/go-acme/lego,,#1202
+llamafile,Left out,"command-line tool, desktop program or library",https://github.com/mozilla-ai/llamafile,,#1147
+lnav (Log File Navigator),Left out,"command-line tool, desktop program or library",https://github.com/tstack/lnav,,#1263
+LocalSend CLI,Left out,"command-line tool, desktop program or library",https://github.com/localsend/localsend,,#1222
+Ludwig,Left out,"command-line tool, desktop program or library",https://github.com/ludwig-ai/ludwig,,#1335
+MapToPoster,Left out,"command-line tool, desktop program or library",https://github.com/originalankur/maptoposter,maptoposter,#494
+Markdown-based typesetting CLI,Left out,"command-line tool, desktop program or library",https://github.com/iamgio/quarkdown,,#1248
+mCaptcha,Left out,abandoned by its makers,https://github.com/mcaptcha/mcaptcha,,
+MeshCentral,Left out,community-scripts has it: meshcentral,https://github.com/ylianst/meshcentral,,
+MoAI ADK,Left out,"command-line tool, desktop program or library",https://github.com/modu-ai/moai-adk,,#1349
+Moli,Left out,"command-line tool, desktop program or library",https://github.com/lexmount/moli,,#1207
+moon,Left out,"command-line tool, desktop program or library",https://github.com/moonrepo/moon,,#1178
+nb (CLI + local web notebook / bookmark manager),Left out,"command-line tool, desktop program or library",https://github.com/xwmx/nb,,#1167
+NestMTX,Left out,abandoned by its makers,https://github.com/nestmtx/app,,
+network visibility and asset discovery,Left out,community-scripts has it: netalertx,https://github.com/netalertx/netalertx,,#1171
+Oh My Posh,Left out,"command-line tool, desktop program or library",https://github.com/jandedobbeleer/oh-my-posh,,#1239
+oh-my-claudecode (OMC),Left out,"command-line tool, desktop program or library",https://github.com/yeachan-heo/oh-my-claudecode,,#1232
+Onedump (database backup/restore CLI),Left out,"command-line tool, desktop program or library",https://github.com/liweiyi88/onedump,,#1295
+Open Webui - Ollama,Left out,community-scripts has it: ollama,https://github.com/ollama/ollama,,#209
+OpenAdapt,Left out,"command-line tool, desktop program or library",https://github.com/openadaptai/openadapt,,#1348
+OpenMontage,Left out,"command-line tool, desktop program or library",https://github.com/openmontageinc/openmontage,,#1328
+OpenSRE,Left out,"command-line tool, desktop program or library",https://github.com/tracer-cloud/opensre,,#1244
+OpenViking,Left out,community-scripts has it: openviking,https://github.com/volcengine/openviking,,
+OpenVPN road-warrior installer,Left out,"command-line tool, desktop program or library",https://github.com/nyr/openvpn-install,,#1154
+OrcaSlicer,Left out,"command-line tool, desktop program or library",https://github.com/orcaslicer/orcaslicer,,#489
+organize,Left out,"command-line tool, desktop program or library",https://github.com/tfeldmann/organize,,#1183
+Osmantic ODS (Osmantic Deployment System),Left out,"command-line tool, desktop program or library",https://github.com/osmantic/ods,,#1350
+OWASP Amass attack-surface mapping,Left out,"command-line tool, desktop program or library",https://github.com/owasp-amass/amass,,#1158
+Pandoc,Left out,"command-line tool, desktop program or library",https://github.com/jgm/pandoc,,#1136
+passive Nmap-compatible scanner,Left out,"command-line tool, desktop program or library",https://github.com/s0md3v/smap,,#1286
+Perplexica,Left out,community-scripts has it: vane,https://github.com/itzcrazykns/vane,,
+pgAdmin 4,Left out,community-scripts has it: pgadmin,,,
+Podcastfy,Left out,"command-line tool, desktop program or library",https://github.com/souzatharsis/podcastfy,,#1320
+Proxmox,Left out,"command-line tool, desktop program or library",https://github.com/andrew-d/proxmox-service-discovery,,#438
+Readarr,Left out,abandoned by its makers,,,
+Replace Booklore with Grimmory,Left out,community-scripts has it: grimmory,https://github.com/grimmory-tools/grimmory,,#650
+room-assistant,Left out,"no change by its makers in a year, or gone",https://github.com/mkerix/room-assistant,,#1315
+Scalene Python profiler,Left out,"command-line tool, desktop program or library",https://github.com/plasma-umass/scalene,,#1256
+Scrapling,Left out,"command-line tool, desktop program or library",https://github.com/d4vinci/scrapling,,#1220
+script.service.easyepg-lite,Left out,"command-line tool, desktop program or library",https://github.com/sunsettrack4/script.service.easyepg-lite,,#1368
+Scrutiny,Left out,community-scripts has it: scrutiny,https://github.com/analogj/scrutiny,,#1429
+self-host,Left out,"command-line tool, desktop program or library",https://github.com/ajnart/self-host,,#1293
+sherpa-onnx,Left out,"command-line tool, desktop program or library",https://github.com/k2-fsa/sherpa-onnx,,#1312
+Soularr,Left out,community-scripts has it: slskd,https://github.com/mrusse/soularr,,
+Spotify Soloist,Left out,"command-line tool, desktop program or library",https://github.com/spotify/soloist,,#646
+"Steampipe (SQL over APIs, zero-ETL)",Left out,"command-line tool, desktop program or library",https://github.com/turbot/steampipe,,#1170
+Strix (AI penetration-testing CLI),Left out,"command-line tool, desktop program or library",https://github.com/usestrix/strix,,#1324
+SurfSense,Left out,community-scripts has it: surfsense,https://github.com/modsetter/surfsense,,#399
+Teamspeak 6,Left out,community-scripts has it: teamspeak-server,https://github.com/teamspeak/teamspeak6-server,,#488
+Temporal Server,Left out,community-scripts has it: temporal,https://github.com/temporalio/temporal,,#1237
+TradingAgents,Left out,"command-line tool, desktop program or library",https://github.com/tauricresearch/tradingagents,,#1339
+UltimateTab,Left out,abandoned by its makers,https://github.com/mikemikk/ultimatetab,,
+Unsloth Studio,Left out,community-scripts has it: unsloth,https://github.com/unslothai/unsloth,,
+WasmEdge Runtime,Left out,"command-line tool, desktop program or library",https://github.com/wasmedge/wasmedge,,#1262
+watchstate,Left out,community-scripts has it: watchstate,https://github.com/arabcoders/watchstate,,#472
+Weaviate,Left out,community-scripts has it: weaviate,https://github.com/weaviate/weaviate,,#1157
+WebVM (Linux VM in the browser via CheerpX),Left out,"command-line tool, desktop program or library",https://github.com/leaningtech/webvm,,#1332
+WeeWX,Left out,community-scripts has it: weewx,,,
+werf,Left out,"command-line tool, desktop program or library",https://github.com/werf/werf,,#1282
+wgcf (Cloudflare WARP WireGuard config CLI),Left out,"command-line tool, desktop program or library",https://github.com/virb3/wgcf,,#1325
+witr,Left out,"command-line tool, desktop program or library",https://github.com/pranshuparmar/witr,,#1152
+Woodpecker CI,Left out,community-scripts has it: woodpecker-ci,https://github.com/woodpecker-ci/woodpecker,,
+Zarf,Left out,"command-line tool, desktop program or library",https://github.com/zarf-dev/zarf,,#1290

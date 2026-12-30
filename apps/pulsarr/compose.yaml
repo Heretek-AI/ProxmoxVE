@@ -1,0 +1,7 @@
+services:
+  pulsarr:
+    image: lakker/pulsarr:1.2.0@sha256:b75dfc325395355cb87359a6101fb009ec64a141c86973798d7be7b90c22230b
+    restart: unless-stopped
+    ports: ["3003:3003"]
+    env_file: /etc/pulsarr/env
+    volumes: ["/var/lib/pulsarr:/app/data"]

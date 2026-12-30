@@ -7,6 +7,8 @@ export type CatalogScript = Script & {
   categoryNames: string[];
   version: AppVersion | null;
   available: boolean;
+  // Installed by heretek.py and tested on Proxmox. All others are old scripts.
+  maintained: boolean;
   testStatus: AppTestStatus | null;
 };
 
@@ -42,12 +44,22 @@ export function normalizedType(type: string) {
   return type === "tool" ? "pve" : type;
 }
 
+// Fetches the newest installer and runs it, so updating is this same line.
+export function heretekCommand(args: string) {
+  return `curl -fsSL ${REPO_URL}/archive/main.tar.gz | tar -xz && python3 ProxmoxVE-main/heretek.py ${args}`;
+}
+
 export function installCommand(scriptPath: string) {
+  const app = /^apps\/([^/]+)\//.exec(scriptPath)?.[1];
+  if (app)
+    return heretekCommand(`install ${app}`);
   return `bash -c "$(curl -fsSL ${RAW_BASE}/${scriptPath})"`;
 }
 
 export function sourceLinks(script: Script) {
   const main = script.install_methods?.[0]?.script;
+  if (main?.startsWith("apps/"))
+    return [{ label: "Recipe", href: `${REPO_URL}/tree/main/apps/${script.slug}` }];
   const links: { label: string; href: string }[] = [];
   if (main)
     links.push({ label: script.type === "ct" ? "Container script" : "Script source", href: `${REPO_URL}/blob/main/${main}` });

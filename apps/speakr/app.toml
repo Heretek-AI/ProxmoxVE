@@ -1,0 +1,16 @@
+name = "speakr"
+title = "Speakr"
+summary = "Turns recordings into notes you can search. Needs an AI service for the transcripts."
+homepage = "https://github.com/murtaza-nasir/speakr"
+category = "Documents & Notes"
+added = "2026-12-30"
+
+cores = 2
+memory = 2048  # MB
+disk = 32  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/speakr", "/var/lib/speakr"]
+check = "http:8899/"
+patience = 180  # seconds
+after = "Log in as admin. Your password, and where to name your AI service: pct exec {container} -- cat /etc/speakr/env"

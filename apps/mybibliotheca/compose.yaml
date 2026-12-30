@@ -1,0 +1,34 @@
+services:
+  mybibliotheca:
+    image: pickles4evaaaa/mybibliotheca:3.0.4@sha256:fa19c515010ecb79d852b61b0b2c504e5390ec0a77f6cfe75bbd07bf0e54b05e
+    restart: unless-stopped
+    ports: ["5054:5054"]
+    env_file: /etc/mybibliotheca/env
+    environment:
+      CACHE_REDIS_URL: redis://cache:6379/1
+      POSTGRES_HOST: database
+      POSTGRES_USER: mybibliotheca
+      POSTGRES_DB: mybibliotheca
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["/var/lib/mybibliotheca/files:/app/data"]
+    depends_on:
+      cache: {condition: service_started}
+      database: {condition: service_healthy}
+
+  cache:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: [redis-server, --save, "", --appendonly, "no", --maxmemory, 256mb, --maxmemory-policy, allkeys-lru]
+
+  database:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mybibliotheca
+      POSTGRES_DB: mybibliotheca
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["/var/lib/mybibliotheca/database:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mybibliotheca", "-h", "localhost"]
+      interval: 2s
+      retries: 60

@@ -9,10 +9,58 @@ import type { CatalogScript } from "./script-meta";
 
 const jsonDir = path.resolve("public/json");
 const repoRoot = path.resolve("..");
+const appsDir = path.join(repoRoot, "apps");
 const skipFiles = new Set(["metadata.json", "version.json", "versions.json", "github-versions.json", "status.json"]);
 
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(path.join(jsonDir, file), "utf-8")) as T;
+}
+
+// A recipe in apps/ is a short TOML file with one "key = value" on each line.
+function readRecipe(slug: string): Record<string, any> {
+  const lines = readFileSync(path.join(appsDir, slug, "app.toml"), "utf-8").split("\n");
+  return Object.fromEntries(lines.flatMap((line) => {
+    const match = line.match(/^(\w+) = ("(?:[^"\\]|\\.)*"|\[.*\]|[\w.]+)/);
+    return match ? [[match[1], JSON.parse(match[2])]] : [];
+  }));
+}
+
+// The apps that heretek.py installs, in the shape of the older entries.
+function loadRecipes(old: Map<string, Script>, categoryIds: Map<string, number>): Script[] {
+  if (!existsSync(appsDir))
+    return [];
+  return readdirSync(appsDir).filter(slug => existsSync(path.join(appsDir, slug, "app.toml"))).map((slug) => {
+    const app = readRecipe(slug);
+    const category = categoryIds.get(app.category);
+    if (category === undefined)
+      throw new Error(`apps/${slug}/app.toml: there is no category called ${app.category}`);
+    const port = /^http:(\d+)/.exec(app.check)?.[1];
+    return {
+      name: app.title,
+      slug,
+      categories: [category],
+      date_created: app.added,
+      type: "ct",
+      updateable: true,
+      privileged: false,
+      interface_port: port ? Number(port) : null,
+      documentation: null,
+      website: app.homepage,
+      logo: old.get(slug)?.logo ?? null,
+      config_path: app.data[0],
+      description: app.summary,
+      install_methods: [{
+        type: "default",
+        script: `apps/${slug}/app.toml`,
+        resources: { cpu: app.cores, ram: app.memory, hdd: app.disk, os: "Debian", version: "13" },
+      }],
+      default_credentials: { username: null, password: null },
+      notes: [
+        ...(app.gpu ? [{ text: "Needs an AMD graphics card in the Proxmox host.", type: "warning" as const }] : []),
+        ...(app.after ? [{ text: app.after.replace("{container}", "100"), type: "info" as const }] : []),
+      ],
+    };
+  });
 }
 
 export type CatalogCategory = Omit<Category, "scripts"> & { scripts: CatalogScript[] };
@@ -34,9 +82,14 @@ export function loadCatalog() {
 
   const categoryNames = new Map(metadata.categories.map(c => [c.id, c.name]));
 
-  const raw: Script[] = readdirSync(jsonDir)
+  const old = new Map(readdirSync(jsonDir)
     .filter(f => f.endsWith(".json") && !skipFiles.has(f))
-    .map(f => readJson<Script>(f));
+    .map(f => readJson<Script>(f))
+    .map(s => [s.slug, s]));
+  // A rebuilt app takes the place of its old script.
+  const recipes = loadRecipes(old, new Map(metadata.categories.map(c => [c.name, c.id])));
+  const maintained = new Set(recipes.map(s => s.slug));
+  const raw = [...recipes, ...[...old.values()].filter(s => !maintained.has(s.slug))];
 
   // A JSON entry can outlive its script. When the repository checkout is
   // present (CI and local builds), flag entries whose script file is gone so
@@ -49,12 +102,13 @@ export function loadCatalog() {
       return {
         ...s,
         categoryNames: (s.categories ?? []).map(id => categoryNames.get(id)).filter(Boolean) as string[],
-        version: versionMap.get(s.slug) ?? null,
+        version: maintained.has(s.slug) ? null : versionMap.get(s.slug) ?? null,
+        maintained: maintained.has(s.slug),
         available: !checkFiles || !scriptPath || existsSync(path.join(repoRoot, scriptPath)),
         testStatus: statusMap[s.slug] ?? null,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.maintained) - Number(a.maintained) || a.name.localeCompare(b.name));
 
   const categories: CatalogCategory[] = metadata.categories
     .map(c => ({ ...c, scripts: scripts.filter(s => s.categories?.includes(c.id)) }))

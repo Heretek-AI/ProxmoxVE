@@ -1,0 +1,15 @@
+name = "nexroll"
+title = "NeXroll"
+summary = "Plays intros and trailers before a film in Plex, Jellyfin or Emby."
+homepage = "https://github.com/JFLXCLOUD/NeXroll"
+category = "Media & Streaming"
+added = "2026-12-30"
+
+cores = 2
+memory = 2048  # MB
+disk = 32  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/nexroll", "/var/lib/nexroll"]
+check = "http:9393/health"
+patience = 120  # seconds

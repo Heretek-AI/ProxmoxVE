@@ -29,3 +29,51 @@ Verified live facts and command outputs from rebuilding `Heretek-AI/ProxmoxVE` o
 
 ### Org Sync (`Heretek-AI/.github`)
 - Verified `fleet-manifest.json` sets `"sync_workflows": false` for `ProxmoxVE`; PR `#1571` touches only `.agents/skills/`, `.claude/`, `.coderabbit.yaml`, `.gitignore`, and `.rumdl.toml` (zero `.github/workflows/` files).
+
+## 2026-12-30 — M4 bench proof
+
+### Unattended install invocation
+
+`tests/bench.sh` runs `ct/<app>.sh` with both menu and engine inputs supplied:
+
+- `mode=default` skips the install menu in `ui/menu.func` (`CHOICE="${mode:-${1:-}}"`).
+- `MODE=default`, `PHS_SILENT=1`, and `var_unattended=yes` ensure unattended defaults inside the engine.
+- `var_ctid` pins the container ID; `var_brg=vmbr0` and `var_net=dhcp` set networking.
+- `var_container_storage` and `var_template_storage` avoid storage prompts.
+- `COMMUNITY_SCRIPTS_ROOT` points at the checkout so install lookups prefer the tested files.
+- `COMMUNITY_SCRIPTS_CORE_DIR` points at the pinned core tree, avoiding network engine fetches.
+
+Storage is selected from active `pvesm status -content <content>` rows. On VM 159, `pvesm status -content rootdir` lists only `local-lvm`, while `vztmpl` lists `local`. The GitHub reusable runner documents directory storage (`local`) for container rootfs, so the script prefers `local-lvm` then `local` for rootfs and takes the first active rootdir/vztmpl storage if neither preferred name exists.
+
+### Core pin and update fixture
+
+- `community-scripts/core` is fetched at commit `450bcc04c112af7f0a5d24a0c44726f88659386d` (archive over HTTPS) unless `COMMUNITY_SCRIPTS_CORE_DIR` is supplied.
+- `tests/bench.sh` starts a temporary HTTP server on the `vmbr0` host address serving the checkout (`ct/`, `install/`) and the pinned core under `/__core`.
+- Install runs with `COMMUNITY_SCRIPTS_URL`, `COMMUNITY_SCRIPTS_CORE_URL`, and `COMMUNITY_SCRIPTS_WEBSITE_URL` pointing at that fixture (website lookup at a closed loopback port so the helper proceeds).
+- The generated `/usr/bin/update` therefore pulls this checkout's `ct/<app>.sh` and the pinned core, not `main` from GitHub, and exercises the real update entrypoint. An update is then forced by writing `0.0.0` to `/root/.<app>`.
+
+### Verified on VM 159 (fresh `clean` snapshot)
+
+```text
+$ bash tests/bench.sh opentodo bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa
+Fetching community-scripts/core 450bcc04c112...
+Installing opentodo in container 100 (rootfs local-lvm, templates local)...
+Install checks passed.
+Reboot checks passed.
+Running the real update path...
+Update checks passed (version 1.34.0).
+BENCH PASS opentodo bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa
+```
+
+Negative checks (local edits on the VM only):
+
+```text
+wrong bench.expect   -> BENCH FAIL opentodo: http probe failed for 10.10.10.64:8080/ (exit 1, no PASS)
+update deletes marker -> BENCH FAIL opentodo: data marker changed or disappeared during update (exit 1, no PASS)
+```
+
+The positive run also verified `NRestarts=0`, the settings hash for `/etc/opentodo/opentodo.env` before and after update, and absence of `docker`/`podman`.
+
+### Scope maintenance rule
+
+The `scope` job in `heretek-script-test.yml` permits a trusted-author (`OWNER`, `MEMBER`, `COLLABORATOR`) PR to skip the four-file check only when its diff touches no app paths (`ct/`, `install/`, or a per-app JSON file). Bot and external PRs keep the strict `tests/scope.py` check; any PR touching app files still runs it.

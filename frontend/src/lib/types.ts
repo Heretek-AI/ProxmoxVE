@@ -7,6 +7,7 @@ export type BenchConfig = {
   data_dir?: string;
   service?: string;
   dns_query?: string;
+  settings?: string;
 };
 
 export type Script = {

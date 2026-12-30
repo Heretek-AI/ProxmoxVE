@@ -11,8 +11,10 @@ JSON catalogue.  Scripts are guilty until proven passing: ``status`` starts
 
 from __future__ import annotations
 
+import csv
 import json
 import re
+import tomllib
 import shutil
 import subprocess
 import sys
@@ -195,3 +197,13 @@ def test_ct_and_install_scripts_parse_with_bash() -> None:
             check=False,
         )
         assert result.returncode == 0, f"bash -n failed for {path}: {result.stderr}"
+
+
+def test_list_of_apps_is_right() -> None:
+    with (REPO_ROOT / "docs" / "apps.csv").open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert {row["State"] for row in rows} <= {"Ready", "In progress", "Waiting", "Later", "To check", "Left out"}
+    ready = {row["App"] for row in rows if row["State"] == "Ready"}
+    recipes = (REPO_ROOT / "apps").glob("*/app.toml")
+    assert ready == {tomllib.loads(path.read_text(encoding="utf-8"))["title"] for path in recipes}
+    assert {slug for row in rows for slug in row["Old script"].split()} == {path.stem for path in CT_DIR.glob("*.sh")}

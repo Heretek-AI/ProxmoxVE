@@ -76,13 +76,9 @@ def load(name):
     app = OPTIONAL | app | {"compose": compose.is_file()}
     if app["name"] != name:
         raise AppError(f"{path}: name must be {name!r}")
-    app |= from_compose(app, compose) if app["compose"] else {"version": app["release"].removeprefix(f"{name}-")}
+    app |= from_compose(app, compose) if app["compose"] else from_download(app, path)
     if not re.fullmatch(r"[0-9A-Za-z][\w.+-]*", app["version"], re.ASCII):
         raise AppError(f"{path}: the version may only hold letters, digits and . _ + -")
-    if not app["compose"] and not re.fullmatch(r"[0-9a-f]{64}", app["sha256"]):
-        raise AppError(f"{path}: sha256 must be 64 hexadecimal digits")
-    if not app["compose"] and not app["url"].startswith("https://"):
-        raise AppError(f"{path}: url must start with https://")
     for folder in app["data"] + app["cache"]:
         if not re.fullmatch(r"/(etc|var/lib)/[a-z0-9][a-z0-9-]*", folder):
             raise AppError(f"{path}: data and cache must be folders such as /etc/{name} or /var/lib/{name}")
@@ -91,10 +87,19 @@ def load(name):
     return app
 
 
+def from_download(app, path):
+    """What follows from a release that gets downloaded."""
+    if not re.fullmatch(r"[0-9a-f]{64}", app["sha256"]):
+        raise AppError(f"{path}: sha256 must be 64 hexadecimal digits")
+    if not app["url"].startswith("https://"):
+        raise AppError(f"{path}: url must start with https://")
+    return {"version": app["release"].removeprefix(f"{app['name']}-")}
+
+
 def from_compose(app, path):
     """What follows from a compose.yaml. Any change to it is a new version."""
     text = path.read_text()
-    images = re.findall(r"^ *image: *(.*)$", text, re.MULTILINE)
+    images = [line.split(":", 1)[1].strip() for line in text.splitlines() if line.strip().startswith("image:")]
     tags = [re.fullmatch(r"\S+:([\w.-]+)@sha256:[0-9a-f]{64}", image) for image in images]
     if not tags or not all(tags):
         raise AppError(f"{path}: each image must look like name:tag@sha256:digest")

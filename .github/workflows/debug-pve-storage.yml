@@ -1,0 +1,16 @@
+name: Debug PVE storage
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@27e4bf903fcb5664056185a50436faaedff8057e
+    with:
+      test: tests/debug-pve.sh
+      timeout_minutes: 15

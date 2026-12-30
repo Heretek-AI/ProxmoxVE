@@ -52,6 +52,12 @@ Storage is selected from active `pvesm status -content <content>` rows. On VM 15
 - Install runs with `COMMUNITY_SCRIPTS_URL`, `COMMUNITY_SCRIPTS_CORE_URL`, and `COMMUNITY_SCRIPTS_WEBSITE_URL` pointing at that fixture (website lookup at a closed loopback port so the helper proceeds).
 - The generated `/usr/bin/update` therefore pulls this checkout's `ct/<app>.sh` and the pinned core, not `main` from GitHub, and exercises the real update entrypoint. An update is then forced by writing `0.0.0` to `/root/.<app>`.
 
+### Metadata and probe rules
+
+- `bench.settings` hashes regular files and directories; symlinks and special entries are rejected instead of silently skipped.
+- `bench.version_stamp` names the first argument passed to the core release helpers; the bench lowercases it and removes spaces like the helpers do. It defaults to the app slug.
+- TCP checks connectivity. UDP sends a newline and requires a reply containing `bench.expect`. DNS checks the configured query answer.
+
 ### Verified on VM 159 (fresh `clean` snapshot)
 
 ```text

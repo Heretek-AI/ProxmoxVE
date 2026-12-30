@@ -207,6 +207,17 @@ if [[ -n "$SETTINGS_PATH" ]]; then
   while [[ "$SETTINGS_PATH" == */ && "$SETTINGS_PATH" != "/" ]]; do SETTINGS_PATH="${SETTINGS_PATH%/}"; done
 fi
 
+VERSION_STAMP_INPUT="$(jq -r '.bench.version_stamp // empty' "$JSON_FILE")" || die "could not read bench.version_stamp"
+if [[ -z "$VERSION_STAMP_INPUT" ]]; then
+  VERSION_STAMP_INPUT="$APP"
+fi
+VERSION_STAMP="${VERSION_STAMP_INPUT,,}"
+VERSION_STAMP="${VERSION_STAMP// /}"
+if [[ ! "$VERSION_STAMP" =~ ^[a-z0-9_()+@.-]+$ || "$VERSION_STAMP" == "." || "$VERSION_STAMP" == ".." ]]; then
+  die "invalid bench.version_stamp '$VERSION_STAMP_INPUT'"
+fi
+VERSION_FILE="/root/.${VERSION_STAMP}"
+
 DNS_QUERY="$(jq -r '.bench.dns_query // empty' "$JSON_FILE")" || die "could not read bench.dns_query"
 if [[ "$APP_PROTOCOL" == "dns" ]]; then
   if [[ ! "$DNS_QUERY" =~ ^[A-Za-z0-9_.-]+$ ]]; then
@@ -438,21 +449,20 @@ probe_once() {
     timeout 5 bash -c "exec 3<>/dev/tcp/${CT_IP}/${PORT}" >/dev/null 2>&1
     ;;
   udp)
-    python3 - "$CT_IP" "$PORT" >/dev/null 2>&1 <<'PY'
+    python3 - "$CT_IP" "$PORT" "$EXPECT" >/dev/null 2>&1 <<'PY'
 import socket
 import sys
 
-host, port = sys.argv[1], int(sys.argv[2])
+host, port, expected = sys.argv[1], int(sys.argv[2]), sys.argv[3].encode()
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-sock.settimeout(1.5)
+sock.settimeout(5)
 sock.connect((host, port))
 sock.send(b"\n")
 try:
-    sock.recv(2048)
-except ConnectionRefusedError:
+    reply = sock.recv(65535)
+except (ConnectionRefusedError, socket.timeout):
     sys.exit(1)
-except socket.timeout:
-    pass
+sys.exit(0 if expected in reply else 1)
 PY
     ;;
   dns)
@@ -513,28 +523,42 @@ pct exec "$CTID" -- sh -c 'printf "%s\n" "$1" > "$2/.bench-marker"' sh "$MARKER_
   die "could not write marker in $DATA_DIR"
 
 hash_settings() {
-  pct exec "$CTID" -- sh -c '
+  local listing
+  listing="$(pct exec "$CTID" -- sh -c '
     path="$1"
+    if [ -L "$path" ]; then
+      echo "settings path is a symlink: $path" >&2
+      exit 2
+    fi
     if [ -d "$path" ]; then
+      odd="$(find "$path" ! -type f ! -type d -print -quit)"
+      if [ -n "$odd" ]; then
+        echo "unsupported entry under settings path: $odd" >&2
+        exit 2
+      fi
       cd "$path" || exit 1
       find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
-    else
+    elif [ -f "$path" ]; then
       sha256sum "$path"
+    else
+      echo "settings path is not a regular file or directory: $path" >&2
+      exit 2
     fi
-  ' sh "$SETTINGS_PATH" | sha256sum | awk '{print $1}'
+  ' sh "$SETTINGS_PATH")" || return 1
+  printf '%s\n' "$listing" | sha256sum | awk '{print $1}'
 }
 
 SETTINGS_BEFORE=""
 if [[ -n "$SETTINGS_PATH" ]]; then
   pct exec "$CTID" -- test -e "$SETTINGS_PATH" 2>/dev/null || die "settings path $SETTINGS_PATH does not exist"
-  SETTINGS_BEFORE="$(hash_settings)"
+  SETTINGS_BEFORE="$(hash_settings)" || die "could not hash settings path $SETTINGS_PATH (symlinks and special files are not supported)"
   [[ "$SETTINGS_BEFORE" =~ ^[0-9a-f]{64}$ ]] || die "could not hash settings path $SETTINGS_PATH"
 fi
 
-pct exec "$CTID" -- sh -c 'test -s "$HOME/.$1"' sh "$APP" 2>/dev/null ||
-  die "version file ~/.$APP is missing after install"
-pct exec "$CTID" -- sh -c 'printf "0.0.0\n" > "$HOME/.$1"' sh "$APP" ||
-  die "could not set ~/.$APP to 0.0.0"
+pct exec "$CTID" -- sh -c 'test -s "$1"' sh "$VERSION_FILE" 2>/dev/null ||
+  die "version file $VERSION_FILE is missing after install"
+pct exec "$CTID" -- sh -c 'printf "0.0.0\n" > "$1"' sh "$VERSION_FILE" ||
+  die "could not set $VERSION_FILE to 0.0.0"
 
 echo "Running the real update path..."
 set +e
@@ -546,9 +570,9 @@ if ((update_rc != 0)); then
   die "update failed with exit $update_rc"
 fi
 
-NEW_VERSION="$(pct exec "$CTID" -- cat "/root/.$APP" 2>/dev/null | tr -d '[:space:]' || true)"
+NEW_VERSION="$(pct exec "$CTID" -- cat "$VERSION_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
 [[ -n "$NEW_VERSION" && "$NEW_VERSION" != "0.0.0" ]] ||
-  die "recorded version did not change from 0.0.0 (found '$NEW_VERSION')"
+  die "recorded version in $VERSION_FILE did not change from 0.0.0 (found '$NEW_VERSION')"
 
 check_service
 probe || die "$APP_PROTOCOL probe failed after update"
@@ -559,7 +583,7 @@ ACTUAL_MARKER="${ACTUAL_MARKER//$'\n'/}"
 [[ "$ACTUAL_MARKER" == "$MARKER_TOKEN" ]] || die "data marker changed or disappeared during update"
 
 if [[ -n "$SETTINGS_PATH" ]]; then
-  SETTINGS_AFTER="$(hash_settings)"
+  SETTINGS_AFTER="$(hash_settings)" || die "could not hash settings path $SETTINGS_PATH after update"
   [[ "$SETTINGS_AFTER" == "$SETTINGS_BEFORE" ]] || die "settings at $SETTINGS_PATH changed during update"
 fi
 

@@ -8,6 +8,7 @@ export type BenchConfig = {
   service?: string;
   dns_query?: string;
   settings?: string;
+  version_stamp?: string;
 };
 
 export type Script = {

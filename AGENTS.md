@@ -58,8 +58,11 @@ An optional `bench` object may be included for `tests/bench.sh` when defaults (`
   "data_dir": "/opt/appname",
   "service": "appname",
   "dns_query": "",
-  "settings": "/etc/appname/config.yml"
+  "settings": "/etc/appname/config.yml",
+  "version_stamp": "appname"
 }
 ```
 
-`settings` is optional and names a file or directory that must have identical contents before and after the update test. The data marker in `data_dir` is always checked. Supported protocols are `http`, `https`, `tcp`, `udp`, and `dns`; TCP/UDP check port liveness, while DNS requires `dns_query` and matches `expect` against the answer.
+`settings` is optional and names a file or directory that must have identical contents before and after the update test. Symlinks and other special entries under it are rejected rather than silently skipped. The data marker in `data_dir` is always checked. Supported protocols are `http`, `https`, `tcp`, `udp`, and `dns`: TCP checks port connectivity, UDP requires a reply to a newline probe containing `expect`, and DNS requires `dns_query` and matches `expect` against the answer.
+
+`version_stamp` is optional and names the first argument passed to the core release helpers (`~/.<app>`); it defaults to the app slug. The bench lowercases it and removes spaces exactly as the core helpers do.

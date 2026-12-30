@@ -79,12 +79,12 @@ jobs:
 
           base, association, author = sys.argv[1], sys.argv[2], sys.argv[3]
           paths = [
-              line.strip()
-              for line in subprocess.check_output(
-                  ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+              path
+              for path in subprocess.check_output(
+                  ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
                   text=True,
-              ).splitlines()
-              if line.strip()
+              ).split("\0")
+              if path
           ]
           shared_json = {"metadata.json", "versions.json", "github-versions.json", "status.json"}
 

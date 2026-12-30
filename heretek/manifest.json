@@ -151,21 +151,6 @@
       "tested_at": "2026-12-25T21:14:34Z",
       "uses_homebrew_tap": false
     },
-    "airconnect": {
-      "classification": "heretek-override",
-      "commit_sha": "8bc010b397e93b5035dc521f4c09729f296a6e9a",
-      "ct_script": "ct/airconnect.sh",
-      "frontend_json": "frontend/public/json/airconnect.json",
-      "install_script": "install/airconnect-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-26T04:20:32Z",
-      "uses_homebrew_tap": false
-    },
     "airdcpp": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -224,21 +209,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-26T07:16:46Z",
-      "uses_homebrew_tap": false
-    },
-    "alexandrie": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "fac79a94a38f0f5e0036cc48d68476f396d46f88",
-      "ct_script": "ct/alexandrie.sh",
-      "frontend_json": "frontend/public/json/alexandrie.json",
-      "install_script": "install/alexandrie-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 448,
-      "status": "PASS",
-      "tested_at": "2026-12-26T20:14:10Z",
       "uses_homebrew_tap": false
     },
     "apache-superset": {
@@ -496,21 +466,6 @@
       "tested_at": "2026-12-26T19:16:41Z",
       "uses_homebrew_tap": false
     },
-    "blinko": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "3028a0954de7ba305faefcbcccd0dee8c65bc435",
-      "ct_script": "ct/blinko.sh",
-      "frontend_json": "frontend/public/json/blinko.json",
-      "install_script": "install/blinko-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 659,
-      "status": "PASS",
-      "tested_at": "2026-12-26T09:17:12Z",
-      "uses_homebrew_tap": false
-    },
     "bluesky-pds": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -554,36 +509,6 @@
       "source_issue": null,
       "status": "FAIL_BUILD",
       "tested_at": "2026-12-26T04:49:21Z",
-      "uses_homebrew_tap": false
-    },
-    "browserless": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/browserless.sh",
-      "frontend_json": "frontend/public/json/browserless.json",
-      "install_script": "install/browserless-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T07:26:16Z",
-      "uses_homebrew_tap": false
-    },
-    "bulwark-mail": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/bulwark-mail.sh",
-      "frontend_json": "frontend/public/json/bulwark-mail.json",
-      "install_script": "install/bulwark-mail-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T07:25:40Z",
       "uses_homebrew_tap": false
     },
     "cacti": {
@@ -751,36 +676,6 @@
       "tested_at": "2026-12-25T07:31:20Z",
       "uses_homebrew_tap": false
     },
-    "code-server": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/code-server.sh",
-      "frontend_json": "frontend/public/json/code-server.json",
-      "install_script": "install/code-server-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T07:32:23Z",
-      "uses_homebrew_tap": false
-    },
-    "codeproject-ai": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/codeproject-ai.sh",
-      "frontend_json": "frontend/public/json/codeproject-ai.json",
-      "install_script": "install/codeproject-ai-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T07:36:22Z",
-      "uses_homebrew_tap": false
-    },
     "codex": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -931,21 +826,6 @@
       "tested_at": "2026-12-25T07:39:24Z",
       "uses_homebrew_tap": false
     },
-    "cyberchef": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "46766781393482772019ed5b19e4c630e9d87bcc",
-      "ct_script": "ct/cyberchef.sh",
-      "frontend_json": "frontend/public/json/cyberchef.json",
-      "install_script": "install/cyberchef-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 1430,
-      "status": "PASS",
-      "tested_at": "2026-12-25T22:42:51Z",
-      "uses_homebrew_tap": false
-    },
     "cyberpanel": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1004,21 +884,6 @@
       "source_issue": 301,
       "status": "PASS",
       "tested_at": "2026-12-26T02:46:28Z",
-      "uses_homebrew_tap": false
-    },
-    "dashy": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "9638f8706e43b0d5c4ed98a92ff5c5fd5de8ac4f",
-      "ct_script": "ct/dashy.sh",
-      "frontend_json": "frontend/public/json/dashy.json",
-      "install_script": "install/dashy-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 1431,
-      "status": "PASS",
-      "tested_at": "2026-12-25T22:35:08Z",
       "uses_homebrew_tap": false
     },
     "davis": {
@@ -1412,21 +1277,6 @@
       "tested_at": "2026-12-26T01:42:20Z",
       "uses_homebrew_tap": false
     },
-    "excalidash": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "41ac7ae27d8820129e8d93fce68d5e942f69854c",
-      "ct_script": "ct/excalidash.sh",
-      "frontend_json": "frontend/public/json/excalidash.json",
-      "install_script": "install/excalidash-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 1432,
-      "status": "PASS",
-      "tested_at": "2026-12-26T09:10:25Z",
-      "uses_homebrew_tap": false
-    },
     "exo": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1560,21 +1410,6 @@
       "source_issue": null,
       "status": "FAIL_OTHER",
       "tested_at": "2026-12-25T08:00:20Z",
-      "uses_homebrew_tap": false
-    },
-    "files-gallery": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/files-gallery.sh",
-      "frontend_json": "frontend/public/json/files-gallery.json",
-      "install_script": "install/files-gallery-install.sh",
-      "kind": "app",
-      "lane": "slow",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-25T08:04:41Z",
       "uses_homebrew_tap": false
     },
     "firefly-pico": {
@@ -1847,21 +1682,6 @@
       "tested_at": "2026-12-25T08:18:02Z",
       "uses_homebrew_tap": false
     },
-    "github-self-hosted-runner": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/github-self-hosted-runner.sh",
-      "frontend_json": "frontend/public/json/github-self-hosted-runner.json",
-      "install_script": "install/github-self-hosted-runner-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T08:18:41Z",
-      "uses_homebrew_tap": false
-    },
     "gitlab-runner": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2072,36 +1892,6 @@
       "tested_at": "2026-12-26T16:03:54Z",
       "uses_homebrew_tap": false
     },
-    "headphones": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/headphones.sh",
-      "frontend_json": "frontend/public/json/headphones.json",
-      "install_script": "install/headphones-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T08:34:11Z",
-      "uses_homebrew_tap": false
-    },
-    "hermes": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "4571af69996d0c5083ca526b5f5309ebfc37f97c",
-      "ct_script": "ct/hermes.sh",
-      "frontend_json": "frontend/public/json/hermes.json",
-      "install_script": "install/hermes-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-26T08:11:38Z",
-      "uses_homebrew_tap": false
-    },
     "hestiacp": {
       "classification": "heretek-exclusive",
       "commit_sha": "e49b9f1ed5f3e38df2cb0120868d91764fc405bf",
@@ -2310,21 +2100,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T08:43:48Z",
-      "uses_homebrew_tap": false
-    },
-    "immich-power-tools": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/immich-power-tools.sh",
-      "frontend_json": "frontend/public/json/immich-power-tools.json",
-      "install_script": "install/immich-power-tools-install.sh",
-      "kind": "app",
-      "lane": "slow",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T08:45:39Z",
       "uses_homebrew_tap": false
     },
     "inbox-zero": {
@@ -2567,21 +2342,6 @@
       "tested_at": "2026-12-26T19:16:41Z",
       "uses_homebrew_tap": false
     },
-    "jumpserver": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "388d49bd9f27275ba84ec493febb488aad265821",
-      "ct_script": "ct/jumpserver.sh",
-      "frontend_json": "frontend/public/json/jumpserver.json",
-      "install_script": "install/jumpserver-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 604,
-      "status": "PASS",
-      "tested_at": "2026-12-26T21:46:03Z",
-      "uses_homebrew_tap": false
-    },
     "k3s": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2595,22 +2355,6 @@
       "source_issue": null,
       "status": "FAIL_OTHER",
       "tested_at": "2026-12-25T08:53:32Z",
-      "uses_homebrew_tap": false
-    },
-    "kali": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/kali.sh",
-      "frontend_json": "frontend/public/json/kali.json",
-      "header": "ct/headers/kali",
-      "install_script": "install/kali-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T09:04:16Z",
       "uses_homebrew_tap": false
     },
     "kea-dhcp": {
@@ -3173,21 +2917,6 @@
       "tested_at": "2026-12-25T09:21:46Z",
       "uses_homebrew_tap": false
     },
-    "mcaptcha": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "6d7b2e784fe04fb950b95170e375eb393332d8c7",
-      "ct_script": "ct/mcaptcha.sh",
-      "frontend_json": "frontend/public/json/mcaptcha.json",
-      "install_script": "install/mcaptcha-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_BUILD",
-      "tested_at": "2026-12-26T05:24:24Z",
-      "uses_homebrew_tap": false
-    },
     "mcphub": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -3307,21 +3036,6 @@
       "source_issue": null,
       "status": "FAIL_OTHER",
       "tested_at": "2026-12-25T09:23:26Z",
-      "uses_homebrew_tap": false
-    },
-    "meshcentral": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2b32c88ef28bf8263eaad5d06e9566e6b51cc432",
-      "ct_script": "ct/meshcentral.sh",
-      "frontend_json": "frontend/public/json/meshcentral.json",
-      "install_script": "install/meshcentral-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 1428,
-      "status": "PASS",
-      "tested_at": "2026-12-26T23:06:39Z",
       "uses_homebrew_tap": false
     },
     "meshmonitor": {
@@ -3622,21 +3336,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T09:32:18Z",
-      "uses_homebrew_tap": false
-    },
-    "nestmtx": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/nestmtx.sh",
-      "frontend_json": "frontend/public/json/nestmtx.json",
-      "install_script": "install/nestmtx-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T09:33:17Z",
       "uses_homebrew_tap": false
     },
     "netmaker": {
@@ -4210,21 +3909,6 @@
       "tested_at": "2026-12-25T10:16:19Z",
       "uses_homebrew_tap": false
     },
-    "openviking": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "a8439fa997219e645ba9cacfaf6b0eb5ce9e3880",
-      "ct_script": "ct/openviking.sh",
-      "frontend_json": "frontend/public/json/openviking.json",
-      "install_script": "install/openviking-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 599,
-      "status": "PASS",
-      "tested_at": "2026-12-26T21:51:35Z",
-      "uses_homebrew_tap": false
-    },
     "openwebrx": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -4509,36 +4193,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T10:08:20Z",
-      "uses_homebrew_tap": false
-    },
-    "perplexica": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "ece727e8a1ed3af34553045c0e9c6b3f1fb37c93",
-      "ct_script": "ct/perplexica.sh",
-      "frontend_json": "frontend/public/json/perplexica.json",
-      "install_script": "install/perplexica-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-26T05:48:18Z",
-      "uses_homebrew_tap": false
-    },
-    "pgadmin": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/pgadmin.sh",
-      "frontend_json": "frontend/public/json/pgadmin.json",
-      "install_script": "install/pgadmin-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T10:08:44Z",
       "uses_homebrew_tap": false
     },
     "pgbackweb": {
@@ -5005,21 +4659,6 @@
       "source_issue": null,
       "status": "FAIL_OTHER",
       "tested_at": "2026-12-25T10:28:12Z",
-      "uses_homebrew_tap": false
-    },
-    "readarr": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/readarr.sh",
-      "frontend_json": "frontend/public/json/readarr.json",
-      "install_script": "install/readarr-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T10:34:18Z",
       "uses_homebrew_tap": false
     },
     "readur": {
@@ -5606,21 +5245,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T11:00:56Z",
-      "uses_homebrew_tap": false
-    },
-    "soularr": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/soularr.sh",
-      "frontend_json": "frontend/public/json/soularr.json",
-      "install_script": "install/soularr-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T11:01:43Z",
       "uses_homebrew_tap": false
     },
     "speakr": {
@@ -6224,21 +5848,6 @@
       "tested_at": "2026-12-25T11:21:21Z",
       "uses_homebrew_tap": false
     },
-    "ultimatetab": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/ultimatetab.sh",
-      "frontend_json": "frontend/public/json/ultimatetab.json",
-      "install_script": "install/ultimatetab-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T11:22:24Z",
-      "uses_homebrew_tap": false
-    },
     "unopim": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -6267,22 +5876,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-26T15:32:10Z",
-      "uses_homebrew_tap": false
-    },
-    "unsloth-studio": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/unsloth-studio.sh",
-      "frontend_json": "frontend/public/json/unsloth-studio.json",
-      "header": "ct/headers/unsloth-studio",
-      "install_script": "install/unsloth-studio-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T11:26:02Z",
       "uses_homebrew_tap": false
     },
     "urlaubsverwaltung": {
@@ -6510,21 +6103,6 @@
       "tested_at": "2026-12-25T11:33:25Z",
       "uses_homebrew_tap": false
     },
-    "weewx": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/weewx.sh",
-      "frontend_json": "frontend/public/json/weewx.json",
-      "install_script": "install/weewx-install.sh",
-      "kind": "app",
-      "lane": "fast",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T11:31:30Z",
-      "uses_homebrew_tap": false
-    },
     "what-s-up-docker-wud": {
       "classification": "heretek-exclusive",
       "commit_sha": "6dcfc78e4f969bf95e78ab371ef97c3e0d1e5c4c",
@@ -6643,21 +6221,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-26T14:54:04Z",
-      "uses_homebrew_tap": false
-    },
-    "woodpecker": {
-      "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-      "ct_script": "ct/woodpecker.sh",
-      "frontend_json": "frontend/public/json/woodpecker.json",
-      "install_script": "install/woodpecker-install.sh",
-      "kind": "app",
-      "lane": "slow",
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": null,
-      "status": "PASS",
-      "tested_at": "2026-12-25T11:35:15Z",
       "uses_homebrew_tap": false
     },
     "wppconnect": {

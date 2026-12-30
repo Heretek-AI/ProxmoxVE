@@ -423,13 +423,9 @@ class AppFailure(RuntimeError):
     """Bench failure attributable to the app/PR; post failure status."""
 
 
-def ssh_base_command(key_path: Path, known_hosts: Path) -> list[str]:
+def ssh_base_command(known_hosts: Path) -> list[str]:
     return [
         "ssh",
-        "-i",
-        str(key_path),
-        "-o",
-        "IdentitiesOnly=yes",
         "-o",
         "BatchMode=yes",
         "-o",
@@ -444,25 +440,55 @@ def ssh_base_command(key_path: Path, known_hosts: Path) -> list[str]:
     ]
 
 
-def prepare_ssh(workdir: Path) -> tuple[Path, Path]:
+def prepare_ssh(workdir: Path) -> tuple[dict[str, str], Path, subprocess.Popen]:
     key_value = os.environ.get("BENCH_SSH_KEY", "")
     if not key_value:
         raise BenchError("BENCH_SSH_KEY is not set")
-    key_path = workdir / "bench_key"
-    key_path.write_text(normalize_text_secret(key_value), encoding="utf-8")
-    key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    known_hosts = workdir / "known_hosts"
     known_value = os.environ.get("BENCH_KNOWN_HOSTS", "").strip()
     if not known_value:
         raise BenchError("BENCH_KNOWN_HOSTS is not set")
+    known_hosts = workdir / "known_hosts"
     known_hosts.write_text(known_value + "\n", encoding="utf-8")
     known_hosts.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    return key_path, known_hosts
+    sock = workdir / "ssh-agent.sock"
+    agent = subprocess.Popen(
+        ["ssh-agent", "-D", "-a", str(sock)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 5
+    while not sock.exists() and time.time() < deadline:
+        time.sleep(0.05)
+    if not sock.exists():
+        agent.terminate()
+        raise BenchError("ssh-agent did not create its socket")
+    env = os.environ.copy()
+    env["SSH_AUTH_SOCK"] = str(sock)
+    added = subprocess.run(
+        ["ssh-add", "-q", "-"],
+        input=normalize_text_secret(key_value),
+        text=True,
+        env=env,
+        capture_output=True,
+        timeout=30,
+    )
+    if added.returncode != 0:
+        agent.terminate()
+        raise BenchError("could not load BENCH_SSH_KEY into ssh-agent")
+    return env, known_hosts, agent
+
+
+def stop_agent(agent: subprocess.Popen) -> None:
+    agent.terminate()
+    try:
+        agent.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        agent.kill()
 
 
 def copy_to_vm(
     workdir: Path,
-    key_path: Path,
+    ssh_env: dict[str, str],
     known_hosts: Path,
     remote_dir: str = "/root/fabro-bench",
 ) -> None:
@@ -473,11 +499,12 @@ def copy_to_vm(
     )
     assert tar.stdout is not None
     ssh = subprocess.Popen(
-        ssh_base_command(key_path, known_hosts)
+        ssh_base_command(known_hosts)
         + [f"rm -rf {remote_dir} && mkdir -p {remote_dir} && tar -C {remote_dir} -xf -"],
         stdin=tar.stdout,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        env=ssh_env,
     )
     tar.stdout.close()
     _, ssh_err = ssh.communicate(timeout=120)
@@ -507,17 +534,18 @@ def reset_vm() -> None:
 
 
 def run_bench_on_vm(
-    key_path: Path,
+    ssh_env: dict[str, str],
     known_hosts: Path,
     slug: str,
     sha: str,
 ) -> tuple[bool, str]:
-    command = ssh_base_command(key_path, known_hosts) + [
+    command = ssh_base_command(known_hosts) + [
         f"cd /root/fabro-bench && bash tests/bench.sh {slug} {sha}"
     ]
     try:
         completed = subprocess.run(
             command,
+            env=ssh_env,
             capture_output=True,
             text=True,
             timeout=720,
@@ -631,10 +659,13 @@ def process(client: GitHub, app_id: int) -> int:
                 client.post_status(sha, "failure", f"BENCH FAIL {exc}")
                 log(f"bench file staging failed for PR #{number}: {exc}")
                 return 0
-            key_path, known_hosts = prepare_ssh(workdir)
-            reset_vm()
-            copy_to_vm(staged, key_path, known_hosts)
-            passed, summary = run_bench_on_vm(key_path, known_hosts, slug, sha)
+            ssh_env, known_hosts, ssh_agent = prepare_ssh(workdir)
+            try:
+                reset_vm()
+                copy_to_vm(staged, ssh_env, known_hosts)
+                passed, summary = run_bench_on_vm(ssh_env, known_hosts, slug, sha)
+            finally:
+                stop_agent(ssh_agent)
             client.post_status(sha, "success" if passed else "failure", summary)
             log(f"posted bench {'success' if passed else 'failure'} for PR #{number}: {summary}")
             return 0

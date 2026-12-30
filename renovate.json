@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Keeps the apps in apps/ up to date. An update merges itself once every check has passed, the Proxmox test included.",
-  "extends": [":gitSignOff"],
+  "extends": [":gitSignOff", ":dependencyDashboard"],
+  "dependencyDashboardTitle": "App updates (kept by Renovate)",
   "enabledManagers": ["custom.regex", "docker-compose"],
   "includePaths": ["apps/**"],
   "customManagers": [

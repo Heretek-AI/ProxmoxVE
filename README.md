@@ -20,6 +20,8 @@ python3 heretek.py install hickory-dns
 
 Later, `git pull && python3 heretek.py update 100` updates the app in container 100. Your settings stay, and if the new version doesn't answer, the old one comes back with its data. Every app here is installed and updated on a real Proxmox VE before a change is merged, and again every week; one that needs a graphics card only has its download checked there.
 
+The next apps come from the [list of requests](docs/app-requests.md).
+
 The older scripts in `ct/` still work as before, but are no longer worked on.
 
 ## Layout

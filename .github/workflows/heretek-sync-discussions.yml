@@ -1,14 +1,13 @@
 name: Sync upstream request discussions
 
-# Polls community-scripts/ProxmoxVE `request-script` discussions every 6
-# hours and mirrors open requests into this repository's Issues (see
+# Reads community-scripts/ProxmoxVE `request-script` discussions when started
+# by hand, and mirrors open requests into this repository's Issues (see
 # docs/ARCHITECTURE_SPEC.md and heretek/scripts/sync_discussions.py).
 # Uses only GITHUB_TOKEN (issues: write, contents: read); no extra secrets.
 # Untrusted discussion text flows through Python/JSON only — never shell.
 
 on:
-  schedule:
-    - cron: "0 */6 * * *"
+  # Not scheduled: requests are kept in docs/app-requests.md now.
   workflow_dispatch:
 
 permissions:

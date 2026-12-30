@@ -2,13 +2,12 @@ import type { Metadata, Viewport } from "next";
 
 import { Cinzel, IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
-import Script from "next/script";
 import React from "react";
 
 import { SiteFooter } from "@/components/heretek/site-footer";
 import { SiteHeader } from "@/components/heretek/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
-import { analytics, basePath } from "@/config/site-config";
+import { basePath } from "@/config/site-config";
 import QueryProvider from "@/components/query-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { formatDate } from "@/lib/script-meta";
@@ -150,11 +149,6 @@ export default function RootLayout({
         <link rel="alternate" type="application/rss+xml" title="Heretek-AI: new scripts" href={`/${basePath}/rss.xml`} />
       </head>
       <body className="antialiased">
-        <Script
-          src={`https://${analytics.url}/api/script.js`}
-          data-site-id={analytics.token}
-          strategy="afterInteractive"
-        />
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
           <NuqsAdapter>
             <QueryProvider>

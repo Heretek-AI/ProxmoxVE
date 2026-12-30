@@ -27,11 +27,6 @@ export const externalLinks = {
 
 export const mostPopularScripts = ["post-pve-install", "docker", "homeassistant"];
 
-export const analytics = {
-  url: "analytics.bramsuurd.nl",
-  token: "f9eee289f931",
-};
-
 // Note styles, keyed by the "type" field of a script note.
 export const AlertColors = {
   warning: "border-rust/40 bg-rust/[0.06]",

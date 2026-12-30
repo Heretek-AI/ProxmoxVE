@@ -2,9 +2,9 @@
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
 - **Tested at (UTC):** `2026-12-26T22:35:30Z`
-- **Tracked coverage:** 427/427 heretek-exclusive apps
-- **Tested:** 427/427 (295 PASS / 132 FAIL) · **Untested:** 0
-- **Lanes:** fast=334, slow=93
+- **Tracked coverage:** 425/425 heretek-exclusive apps
+- **Tested:** 425/425 (294 PASS / 131 FAIL) · **Untested:** 0
+- **Lanes:** fast=333, slow=92
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,8 +13,8 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 295 |
-| `FAIL_OTHER` | 81 |
+| `PASS` | 294 |
+| `FAIL_OTHER` | 80 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
 | `FAIL_BUILD` | 8 |
@@ -49,7 +49,6 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `appwrite` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:18:14Z |
 | `archisteamfarm` | PASS | `PASS` | no | `7521536b565fdd8fd2cdb7d494b9c0fc4a7c8100` | fast | 2026-12-26T13:35:14Z |
 | `artlite` | FAIL_HARDWARE | `FAIL_HARDWARE` | no | `78df7c0d54b2419f42e55dd5f2fbb33d7d41e2e5` | fast | 2026-12-26T04:12:22Z |
-| `artwork-uploader-for-plex` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:16:17Z |
 | `atuin` | PASS | `PASS` | no | `3fd0814628f522a59f9b4585fe2cb66c337e7cb7` | fast | 2026-12-25T18:34:56Z |
 | `auto-mcs` | FAIL_OTHER | `FAIL_OTHER` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | slow | 2026-12-26T07:16:10Z |
 | `autopve` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:20:03Z |
@@ -275,7 +274,6 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `openaev` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:49:40Z |
 | `openclaw` | FAIL_OTHER | `FAIL_OTHER` | no | `6900d0dbb000207cd46be55b43d2c67b24922765` | fast | 2026-12-26T05:28:15Z |
 | `opencti` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:51:45Z |
-| `opencut` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:51:49Z |
 | `opencve` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:51:11Z |
 | `openhands` | PASS | `PASS` | no | `f6601feefc9849042bd11cdc6038fdc0e14b93e2` | fast | 2026-12-26T14:54:04Z |
 | `openlitespeed` | PASS | `PASS` | no | `901261b04daa6daf03efcd9d5072a5c2b4ad0850` | fast | 2026-12-26T15:32:10Z |

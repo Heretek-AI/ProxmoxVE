@@ -1,0 +1,18 @@
+# Traefik's own settings. After a change: systemctl restart traefik-manager
+entryPoints:
+  web: {address: ":80"}
+  websecure: {address: ":443"}
+
+# The routes that you make in Traefik Manager end up here.
+providers:
+  file: {directory: /routes, watch: true}
+
+# Free certificates. They need port 80 to be open to the internet.
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      storage: /certificates/acme.json
+      httpChallenge: {entryPoint: web}
+
+# Only Traefik Manager can reach this.
+api: {insecure: true}

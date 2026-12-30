@@ -1,0 +1,8 @@
+# After a change: systemctl restart viniplay
+TZ=@TIMEZONE@
+
+# Made for this container.
+SESSION_SECRET=@SECRET@
+
+# Services that send notifications to your browser want an address to write to.
+VAPID_CONTACT_EMAIL=mailto:admin@example.com

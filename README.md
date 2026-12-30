@@ -13,12 +13,12 @@ opted not to take on, imported and built here with a preserved Heretek frontend.
 The new installer has a few apps so far. Each gets its own Debian 13 container. On your Proxmox host, as root:
 
 ```sh
-git clone --depth 1 https://github.com/Heretek-AI/ProxmoxVE && cd ProxmoxVE
+curl -fsSL https://github.com/Heretek-AI/ProxmoxVE/archive/main.tar.gz | tar -xz && cd ProxmoxVE-main
 python3 heretek.py list
 python3 heretek.py install hickory-dns
 ```
 
-Later, `git pull && python3 heretek.py update 100` updates the app in container 100. Your settings stay, and if the new version doesn't answer, the old one comes back with its data. Every app here is installed and updated on a real Proxmox VE before a change is merged, and again every week; one that needs a graphics card only has its download checked there.
+Later, the same first line and then `python3 heretek.py update 100` updates the app in container 100. Your settings stay, and if the new version doesn't answer, the old one comes back with its data. Every app here is installed and updated on a real Proxmox VE before a change is merged, and again every week; one that needs a graphics card only has its download checked there.
 
 The next apps come from the [list of requests](docs/app-requests.md).
 

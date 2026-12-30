@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 
 import type { Metadata, Script } from "@/lib/types";
@@ -26,7 +26,9 @@ async function getScripts() {
       && fileName !== versionFileName
       && fileName !== "versions.json"
       && fileName !== "github-versions.json"
-      && fileName !== "status.json",
+      && fileName !== "status.json"
+      // Rebuilt apps are installed with heretek.py, not with a generated command.
+      && !existsSync(path.resolve("../apps", fileName.slice(0, -".json".length))),
     )
     .map(fileName => path.resolve(jsonDir, fileName));
 

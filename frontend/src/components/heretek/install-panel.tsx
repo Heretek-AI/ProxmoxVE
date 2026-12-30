@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import type { CatalogScript } from "@/lib/script-meta";
 
-import { installCommand, typeMeta } from "@/lib/script-meta";
+import { formatDate, heretekCommand, installCommand, typeMeta } from "@/lib/script-meta";
 import { cn } from "@/lib/utils";
 
 import { CommandLine } from "./command-line";
@@ -27,8 +27,32 @@ export function InstallPanel({ script }: { script: CatalogScript }) {
     );
   }
 
+  if (script.maintained) {
+    return (
+      <div>
+        <CommandLine command={installCommand(method.script)} />
+        <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+          Run as root in the Proxmox VE shell. It makes a new container with the app in it. To update later, with your
+          container&apos;s number:
+        </p>
+        <CommandLine command={heretekCommand("update 100")} compact className="mt-3" />
+        <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+          Your settings and data stay. If the new version doesn&apos;t answer, the old one comes back.
+        </p>
+      </div>
+    );
+  }
+
+  const test = script.testStatus;
   return (
     <div>
+      <div className="hazard-edge mb-4 border border-rust/50 bg-rust/[0.06] p-4 pl-6 text-[14px]">
+        <p className="font-semibold">Old script, not maintained</p>
+        <p className="mt-1 text-muted-foreground">
+          Nobody fixes or tests it any more, so it may not work.
+          {test?.tested_at && ` It ${test.status === "PASS" ? "passed" : "failed"} its last test, on ${formatDate(test.tested_at)}.`}
+        </p>
+      </div>
       {methods.length > 1 && (
         <div role="tablist" aria-label="Install method" className="mb-3 flex gap-1">
           {methods.map((m, i) => (

@@ -6,7 +6,9 @@
   python3 heretek.py check CTID...        see whether the app answers
 
 Run it as root on the Proxmox host. An app is one folder in apps/: app.toml says
-what to download and how to run it, files/ holds its first settings.
+what to download and how to run it, files/ holds its first settings. In those,
+@SECRET@ becomes a new password, @ADDRESS@ the container's address and @TIMEZONE@
+the time zone of the Proxmox host.
 """
 import argparse
 import fcntl
@@ -29,11 +31,11 @@ APPS = Path(__file__).resolve().parent / "apps"
 STATE = "/etc/heretek.json"  # inside the container: which app and version it holds
 CRASHES = 5  # after this many restarts in a row, an app that was just started is given up
 GPU = ("/dev/kfd", "/dev/dri/renderD128")
-REQUIRED = {"name", "title", "summary", "homepage", "cores", "memory", "disk", "data", "check"}
+REQUIRED = {"name", "title", "summary", "homepage", "category", "added", "cores", "memory", "disk", "data", "check"}
 # An app is either one download, or a compose.yaml that runs as Docker containers.
 DOWNLOAD = {"release", "url", "sha256", "command"}
 COMPOSE = "/usr/bin/docker compose -p {name} -f /opt/{name}/current/compose.yaml --env-file /etc/{name}/env"
-OPTIONAL = {"packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60}
+OPTIONAL = {"packages": [], "cache": [], "prepare": "", "gpu": False, "patience": 60, "after": ""}
 UNIT = """\
 [Unit]
 Description={title}
@@ -226,6 +228,7 @@ def switch(ctid, app):
     owner = ":" if app["compose"] else f"chown -R {name}: {data}; chown {name}: {' '.join(app['data'] + app['cache'])}"
     unit = UNIT.format(title=app["title"], name=name, user=user, prepare=prepare, command=app["command"],
                        data=" ".join(app["data"] + app["cache"]))
+    timezone = run("timedatectl", "show", "-p", "Timezone", "--value")
     state = json.dumps({"app": name, "version": app["version"], "check": app["check"]})
     # --skip-old-files: settings that exist are the owner's and stay as they are.
     inside(ctid, f"""
@@ -234,6 +237,9 @@ def switch(ctid, app):
             while grep -qF @SECRET@ "$file"; do  # a new one for each
                 sed -i "0,/@SECRET@/s//$(od -An -N24 -tx1 /dev/urandom | tr -d ' \\n')/" "$file"
             done
+        done
+        for file in $(grep -rlsE '@(ADDRESS|TIMEZONE)@' /etc/{name}); do
+            sed -i "s|@ADDRESS@|{address(ctid)}|g; s|@TIMEZONE@|{timezone}|g" "$file"
         done
         {owner}
         rm /root/files.tar
@@ -302,6 +308,8 @@ def install(name, storage, bridge):
         subprocess.run(["pct", "destroy", ctid], check=False)
         raise
     print(f"{app['title']} is running at {address(ctid)}. Its settings are in {app['data'][0]}, in container {ctid}")
+    if app["after"]:
+        print(app["after"].format(container=ctid))
 
 
 def installed(ctid):

@@ -3,6 +3,8 @@
 It installs a stand-in app, updates it, restarts it, and then breaks updates in three
 ways. The old version, its settings and its data must come back each time.
 """
+import contextlib
+import io
 import subprocess
 import sys
 import tarfile
@@ -18,6 +20,8 @@ name = "demo"
 title = "Demo"
 summary = "A stand-in"
 homepage = "https://example.com"
+category = "Demo"
+added = "2026-12-30"
 release = "{version}"
 url = "https://example.com/{{release}}"
 sha256 = "{zeros}"
@@ -30,6 +34,7 @@ data = ["/etc/demo", "/var/lib/demo"]
 cache = ["/var/lib/demo-cache"]
 packages = ["tree"]
 check = "http:8080/"
+after = "Look in container {{container}}"
 """
 SERVER = r"""#!/usr/bin/perl
 use strict; use IO::Socket::INET;
@@ -47,6 +52,7 @@ def offer(folder, version):
     (app / "files/etc/demo").mkdir(parents=True, exist_ok=True)
     (app / "files/etc/demo/greeting").write_text("default")
     (app / "files/etc/demo/env").write_text("KEY=@SECRET@")
+    (app / "files/etc/demo/place").write_text("@ADDRESS@ @TIMEZONE@")
     (app / "app.toml").write_text(RECIPE.format(version=version, zeros="0" * 64))
     program = folder / "tree/demo/bin/demo"
     program.parent.mkdir(parents=True, exist_ok=True)
@@ -93,13 +99,20 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = heretek.APPS = Path(tmp)
         offer(folder, "1")
-        heretek.install("demo", "local", "vmbr0")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            heretek.install("demo", "local", "vmbr0")
         ctid = 100
+        print(said.getvalue())
+        expect("it says what to do next", said.getvalue().splitlines()[-1], "Look in container 100")
         expect("a new app answers with its first settings", page(ctid), "1 default")
 
         key = heretek.inside(ctid, "cat /etc/demo/env")
         expect("a new app gets a key of its own", len(key) == len("KEY=") + 48 and "SECRET" not in key, True)
         expect("only the app may read its key", heretek.inside(ctid, "stat -c '%a %U' /etc/demo/env"), "600 demo")
+        zone = heretek.run("timedatectl", "show", "-p", "Timezone", "--value")
+        expect("settings know the address and the time zone", heretek.inside(ctid, "cat /etc/demo/place"),
+               f"{heretek.address(ctid)} {zone}")
         expect("packages are installed", heretek.inside(ctid, "tree --version | cut -c1-4"), "tree")
 
         heretek.inside(ctid, "printf mine >/etc/demo/greeting")

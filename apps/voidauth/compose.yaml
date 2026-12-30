@@ -1,0 +1,27 @@
+services:
+  voidauth:
+    image: voidauth/voidauth:1.19.8@sha256:1b5f58ace8b621146537d7353035431d41f88f73849d63648311d64d5840303b
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    env_file: /etc/voidauth/env
+    environment:
+      DB_HOST: database
+      DB_USER: voidauth
+      DB_NAME: voidauth
+      DB_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["/var/lib/voidauth/config:/app/config"]
+    depends_on:
+      database: {condition: service_healthy}
+
+  database:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: voidauth
+      POSTGRES_DB: voidauth
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["/var/lib/voidauth/database:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "voidauth", "-h", "localhost"]
+      interval: 2s
+      retries: 60

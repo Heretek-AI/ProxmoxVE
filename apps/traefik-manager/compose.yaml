@@ -1,0 +1,25 @@
+services:
+  manager:
+    image: ghcr.io/chr0nzz/traefik-manager:1.17.3@sha256:a919266079eba3d9f68bff27749026eb639c004b68abbfc61c069797d874d35f
+    restart: unless-stopped
+    ports: ["5000:5000"]
+    env_file: /etc/traefik-manager/env
+    environment:
+      TRAEFIK_API_URL: http://traefik:8080
+      CONFIG_DIR: /routes
+      ACME_JSON_PATH: /certificates/acme.json
+      CERT_RESOLVER: letsencrypt
+    volumes:
+      - /etc/traefik-manager/routes:/routes
+      - /var/lib/traefik-manager/settings:/app/config
+      - /var/lib/traefik-manager/backups:/app/backups
+      - /var/lib/traefik-manager/certificates:/certificates:ro
+
+  traefik:
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - /etc/traefik-manager/traefik.yml:/etc/traefik/traefik.yml:ro
+      - /etc/traefik-manager/routes:/routes:ro
+      - /var/lib/traefik-manager/certificates:/certificates

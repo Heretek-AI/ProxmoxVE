@@ -1,0 +1,7 @@
+services:
+  nexroll:
+    image: jbrns/nexroll:2.6.1@sha256:9ac886047eede4899f430a138ba54b11440285b936ee9e7b40836ecb56079641
+    restart: unless-stopped
+    ports: ["9393:9393"]
+    env_file: /etc/nexroll/env
+    volumes: ["/var/lib/nexroll:/data"]

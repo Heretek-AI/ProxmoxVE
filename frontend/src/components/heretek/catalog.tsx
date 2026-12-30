@@ -33,6 +33,7 @@ const params = {
   os: parseAsArrayOf(parseAsString).withDefault([]),
   updateable: parseAsBoolean.withDefault(false),
   webui: parseAsBoolean.withDefault(false),
+  maintained: parseAsBoolean.withDefault(false),
   creds: parseAsBoolean.withDefault(false),
   unavailable: parseAsBoolean.withDefault(false),
   maxRam: parseAsInteger,
@@ -87,7 +88,8 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     // Case-insensitive so pre-fix shared URLs (?os=Debian+13) still match.
     os: (s: CatalogScript) => !state.os.length || state.os.some(o => o.trim().toLowerCase() === osFacetKey(s)),
     flags: (s: CatalogScript) =>
-      (!state.updateable || s.updateable)
+      (!state.maintained || s.maintained)
+      && (!state.updateable || s.updateable)
       && (!state.webui || s.interface_port != null)
       && (!state.creds || !!(s.default_credentials?.username || s.default_credentials?.password)),
     available: (s: CatalogScript) => state.unavailable || s.available,
@@ -101,7 +103,7 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     const list = scripts.filter(s => passesExcept(s));
     const ram = (s: CatalogScript) => primaryResources(s)?.ram ?? 0;
     const sorters: Record<(typeof SORTS)[number], (a: CatalogScript, b: CatalogScript) => number> = {
-      name: (a, b) => a.name.localeCompare(b.name),
+      name: (a, b) => Number(b.maintained) - Number(a.maintained) || a.name.localeCompare(b.name),
       newest: (a, b) => b.date_created.localeCompare(a.date_created),
       updated: (a, b) => (b.version?.date ?? "").localeCompare(a.version?.date ?? ""),
       lightest: (a, b) => ram(a) - ram(b),
@@ -131,13 +133,14 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     ...state.types.map(t => ({ label: TYPE_FILTERS.find(f => f.value === t)?.label ?? t, clear: () => setState({ types: state.types.filter(x => x !== t) }) })),
     ...state.categories.map(id => ({ label: categories.find(c => c.id === id)?.name ?? `#${id}`, clear: () => setState({ categories: state.categories.filter(x => x !== id) }) })),
     ...state.os.map(o => ({ label: osOptions.find(x => x.key === o.trim().toLowerCase())?.label ?? o, clear: () => setState({ os: state.os.filter(x => x !== o) }) })),
+    ...(state.maintained ? [{ label: "Maintained", clear: () => setState({ maintained: null }) }] : []),
     ...(state.updateable ? [{ label: "Self-updating", clear: () => setState({ updateable: null }) }] : []),
     ...(state.webui ? [{ label: "Has web UI", clear: () => setState({ webui: null }) }] : []),
     ...(state.creds ? [{ label: "Default login", clear: () => setState({ creds: null }) }] : []),
     ...(state.maxRam != null ? [{ label: `≤ ${state.maxRam / 1024} GB RAM`, clear: () => setState({ maxRam: null }) }] : []),
   ];
 
-  const clearAll = () => setState({ search: null, types: null, categories: null, os: null, updateable: null, webui: null, creds: null, maxRam: null, unavailable: null });
+  const clearAll = () => setState({ maintained: null, search: null, types: null, categories: null, os: null, updateable: null, webui: null, creds: null, maxRam: null, unavailable: null });
 
   const filterRail = (
     <div className="space-y-8">
@@ -199,6 +202,7 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
       </FilterGroup>
 
       <FilterGroup title="Features">
+        <Check checked={state.maintained} onChange={() => setState({ maintained: !state.maintained || null })} label="Maintained" count={count("flags", s => s.maintained)} />
         <Check checked={state.updateable} onChange={() => setState({ updateable: !state.updateable || null })} label="Self-updating" count={count("flags", s => s.updateable)} />
         <Check checked={state.webui} onChange={() => setState({ webui: !state.webui || null })} label="Has web UI" count={count("flags", s => s.interface_port != null)} />
         <Check checked={state.creds} onChange={() => setState({ creds: !state.creds || null })} label="Default login" count={count("flags", s => !!(s.default_credentials?.username || s.default_credentials?.password))} />

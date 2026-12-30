@@ -1,0 +1,7 @@
+services:
+  crosswatch:
+    image: cenodude/crosswatch:0.17.4@sha256:0f91a6adcf6143a9bd80d1ef4fc2f6ab8ee35c9d0dc878cc566a70f17855639b
+    restart: unless-stopped
+    ports: ["8787:8787"]
+    env_file: /etc/crosswatch/env
+    volumes: ["/var/lib/crosswatch:/config"]

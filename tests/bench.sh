@@ -409,8 +409,8 @@ export COMMUNITY_SCRIPTS_URL COMMUNITY_SCRIPTS_CORE_URL COMMUNITY_SCRIPTS_WEBSIT
 echo "Installing $APP in container $CTID (rootfs $ROOT_STORAGE, templates $TEMPLATE_STORAGE)..."
 set +e
 timeout 1800 env \
-  mode=default MODE=default PHS_SILENT=1 var_unattended=yes \
-  var_ctid="$CTID" var_brg="$BRG" var_net=dhcp \
+  TERM=xterm mode=default MODE=default PHS_SILENT=1 var_unattended=yes \
+  var_timezone=UTC var_ctid="$CTID" var_brg="$BRG" var_net=dhcp \
   var_container_storage="$ROOT_STORAGE" var_template_storage="$TEMPLATE_STORAGE" \
   var_inherit_host_ca=yes \
   "COMMUNITY_SCRIPTS_CORE_DIR=$CORE_DIR" "COMMUNITY_SCRIPTS_ROOT=$REPO_ROOT" \
@@ -589,7 +589,7 @@ pct exec "$CTID" -- sh -c 'printf "0.0.0\n" > "$1"' sh "$VERSION_FILE" ||
 
 echo "Running the real update path..."
 set +e
-timeout 1800 pct exec "$CTID" -- env PHS_SILENT=1 var_unattended=yes TERM=dumb /usr/bin/update \
+timeout 1800 pct exec "$CTID" -- env PHS_SILENT=1 var_unattended=yes TERM=xterm /usr/bin/update \
   </dev/null >"$LOG_UPDATE" 2>&1
 update_rc=$?
 set -e

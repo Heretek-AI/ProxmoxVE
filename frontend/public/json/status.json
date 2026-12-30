@@ -79,14 +79,6 @@
     "status": "PASS",
     "tested_at": "2026-12-25T21:14:34Z"
   },
-  "airconnect": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "8bc010b397e93b5035dc521f4c09729f296a6e9a",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-26T04:20:32Z"
-  },
   "airdcpp": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -118,14 +110,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T07:16:46Z"
-  },
-  "alexandrie": {
-    "classification": "PASS",
-    "commit_sha": "fac79a94a38f0f5e0036cc48d68476f396d46f88",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T20:14:10Z"
   },
   "apache-superset": {
     "classification": "PASS",
@@ -263,14 +247,6 @@
     "status": "PASS",
     "tested_at": "2026-12-26T19:16:41Z"
   },
-  "blinko": {
-    "classification": "PASS",
-    "commit_sha": "3028a0954de7ba305faefcbcccd0dee8c65bc435",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T09:17:12Z"
-  },
   "bluesky-pds": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -294,22 +270,6 @@
     "needs_detap": false,
     "status": "FAIL_BUILD",
     "tested_at": "2026-12-26T04:49:21Z"
-  },
-  "browserless": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T07:26:16Z"
-  },
-  "bulwark-mail": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T07:25:40Z"
   },
   "cacti": {
     "classification": "FAIL_OTHER",
@@ -399,22 +359,6 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:31:20Z"
   },
-  "code-server": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T07:32:23Z"
-  },
-  "codeproject-ai": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T07:36:22Z"
-  },
   "codex": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -495,14 +439,6 @@
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:39:24Z"
   },
-  "cyberchef": {
-    "classification": "PASS",
-    "commit_sha": "46766781393482772019ed5b19e4c630e9d87bcc",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T22:42:51Z"
-  },
   "cyberpanel": {
     "classification": "FAIL_PROBE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -534,14 +470,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T02:46:28Z"
-  },
-  "dashy": {
-    "classification": "PASS",
-    "commit_sha": "9638f8706e43b0d5c4ed98a92ff5c5fd5de8ac4f",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T22:35:08Z"
   },
   "davis": {
     "classification": "PASS",
@@ -751,14 +679,6 @@
     "status": "PASS",
     "tested_at": "2026-12-26T01:42:20Z"
   },
-  "excalidash": {
-    "classification": "PASS",
-    "commit_sha": "41ac7ae27d8820129e8d93fce68d5e942f69854c",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T09:10:25Z"
-  },
   "exo": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -830,14 +750,6 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:00:20Z"
-  },
-  "files-gallery": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
-    "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T08:04:41Z"
   },
   "firefly-pico": {
     "classification": "PASS",
@@ -983,14 +895,6 @@
     "status": "PASS",
     "tested_at": "2026-12-25T08:18:02Z"
   },
-  "github-self-hosted-runner": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T08:18:41Z"
-  },
   "gitlab-runner": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1103,22 +1007,6 @@
     "status": "PASS",
     "tested_at": "2026-12-26T16:03:54Z"
   },
-  "headphones": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T08:34:11Z"
-  },
-  "hermes": {
-    "classification": "PASS",
-    "commit_sha": "4571af69996d0c5083ca526b5f5309ebfc37f97c",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T08:11:38Z"
-  },
   "hestiacp": {
     "classification": "PASS",
     "commit_sha": "e49b9f1ed5f3e38df2cb0120868d91764fc405bf",
@@ -1230,14 +1118,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T08:43:48Z"
-  },
-  "immich-power-tools": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T08:45:39Z"
   },
   "inbox-zero": {
     "classification": "FAIL_TIMEOUT",
@@ -1367,14 +1247,6 @@
     "status": "PASS",
     "tested_at": "2026-12-26T19:16:41Z"
   },
-  "jumpserver": {
-    "classification": "PASS",
-    "commit_sha": "388d49bd9f27275ba84ec493febb488aad265821",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T21:46:03Z"
-  },
   "k3s": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1382,14 +1254,6 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:53:32Z"
-  },
-  "kali": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T09:04:16Z"
   },
   "kea-dhcp": {
     "classification": "PASS",
@@ -1687,14 +1551,6 @@
     "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:21:46Z"
   },
-  "mcaptcha": {
-    "classification": "FAIL_BUILD",
-    "commit_sha": "6d7b2e784fe04fb950b95170e375eb393332d8c7",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "FAIL_BUILD",
-    "tested_at": "2026-12-26T05:24:24Z"
-  },
   "mcphub": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1758,14 +1614,6 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:23:26Z"
-  },
-  "meshcentral": {
-    "classification": "PASS",
-    "commit_sha": "2b32c88ef28bf8263eaad5d06e9566e6b51cc432",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T23:06:39Z"
   },
   "meshmonitor": {
     "classification": "PASS",
@@ -1926,14 +1774,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T09:32:18Z"
-  },
-  "nestmtx": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T09:33:17Z"
   },
   "netmaker": {
     "classification": "PASS",
@@ -2239,14 +2079,6 @@
     "status": "FAIL_PROBE",
     "tested_at": "2026-12-25T10:16:19Z"
   },
-  "openviking": {
-    "classification": "PASS",
-    "commit_sha": "a8439fa997219e645ba9cacfaf6b0eb5ce9e3880",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-26T21:51:35Z"
-  },
   "openwebrx": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2398,22 +2230,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T10:08:20Z"
-  },
-  "perplexica": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "ece727e8a1ed3af34553045c0e9c6b3f1fb37c93",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-26T05:48:18Z"
-  },
-  "pgadmin": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T10:08:44Z"
   },
   "pgbackweb": {
     "classification": "FAIL_OTHER",
@@ -2662,14 +2478,6 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:28:12Z"
-  },
-  "readarr": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T10:34:18Z"
   },
   "readur": {
     "classification": "FAIL_OTHER",
@@ -2982,14 +2790,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T11:00:56Z"
-  },
-  "soularr": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T11:01:43Z"
   },
   "speakr": {
     "classification": "PASS",
@@ -3311,14 +3111,6 @@
     "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T11:21:21Z"
   },
-  "ultimatetab": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T11:22:24Z"
-  },
   "unopim": {
     "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -3334,14 +3126,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T15:32:10Z"
-  },
-  "unsloth-studio": {
-    "classification": "FAIL_PROBE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "FAIL_PROBE",
-    "tested_at": "2026-12-25T11:26:02Z"
   },
   "urlaubsverwaltung": {
     "classification": "FAIL_SYSTEMD",
@@ -3463,14 +3247,6 @@
     "status": "PASS",
     "tested_at": "2026-12-25T11:33:25Z"
   },
-  "weewx": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T11:31:30Z"
-  },
   "what-s-up-docker-wud": {
     "classification": "PASS",
     "commit_sha": "6dcfc78e4f969bf95e78ab371ef97c3e0d1e5c4c",
@@ -3534,14 +3310,6 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T14:54:04Z"
-  },
-  "woodpecker": {
-    "classification": "PASS",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
-    "needs_detap": false,
-    "status": "PASS",
-    "tested_at": "2026-12-25T11:35:15Z"
   },
   "wppconnect": {
     "classification": "PASS",

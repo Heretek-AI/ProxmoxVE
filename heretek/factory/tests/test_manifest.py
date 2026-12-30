@@ -155,6 +155,12 @@ def test_needs_detap_flag_matches_sources(apps: dict) -> None:
         assert not (REPO_ROOT / "heretek" / "lib" / "tap-pkg.func").exists()
 
 
+def test_new_apps_do_not_use_the_tap() -> None:
+    for path in [REPO_ROOT / "heretek.py", *(REPO_ROOT / "apps").rglob("*")]:
+        if path.is_file():
+            assert not TAP_REFERENCE_RE.search(path.read_text(encoding="utf-8")), path
+
+
 def test_frontend_catalogue_matches_manifest(apps: dict) -> None:
     json_files = {p.name for p in FRONTEND_JSON.glob("*.json")}
     app_json = {name.removesuffix(".json") for name in json_files - NON_APP_JSON}

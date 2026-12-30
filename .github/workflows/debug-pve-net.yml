@@ -1,0 +1,15 @@
+name: Debug PVE net
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    uses: Heretek-AI/.github/.github/workflows/proxmox-test.yml@27e4bf903fcb5664056185a50436faaedff8057e
+    with:
+      test: tests/debug-pve-net.sh
+      timeout_minutes: 20

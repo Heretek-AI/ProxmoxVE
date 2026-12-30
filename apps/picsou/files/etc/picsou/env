@@ -1,0 +1,5 @@
+# After a change: systemctl restart picsou
+# Set to true once people open Picsou over https. Connecting a bank needs https as well.
+SECURE_COOKIES=false
+
+# Every other setting: https://github.com/picsou-finance/picsou-finance/blob/main/docs/INSTALL.md

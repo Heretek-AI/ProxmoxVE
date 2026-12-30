@@ -1,0 +1,16 @@
+name = "gerbera"
+title = "Gerbera"
+summary = "Shows your films, music and photos on TVs and players at home (UPnP)."
+homepage = "https://github.com/gerbera/gerbera"
+category = "Media & Streaming"
+added = "2026-12-30"
+
+cores = 1
+memory = 1024  # MB
+disk = 32  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/gerbera", "/var/lib/gerbera"]
+check = "http:49494/"
+patience = 90  # seconds
+after = "Put your files in /var/lib/gerbera/media, inside container {container}. The page has no login: keep it on your home network."

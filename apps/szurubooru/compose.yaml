@@ -1,0 +1,41 @@
+services:
+  client:
+    image: szurubooru/client:2.5@sha256:a23b55f9331ca441692b09f3f313cb80ab6baed65a5069de3d1138a1455935ef
+    restart: unless-stopped
+    ports: ["8080:80"]
+    environment:
+      BACKEND_HOST: server
+      BASE_URL: /
+    volumes: ["/var/lib/szurubooru/data:/data:ro"]
+    depends_on: [server]
+
+  server:
+    image: szurubooru/server:2.5@sha256:303cd0476b76f712cfd795c4e72b2e09340f8855e491472cf0e21aef8df7d73a
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: database
+      POSTGRES_USER: szurubooru
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    configs: [{source: settings, target: /opt/app/config.yaml}]
+    volumes: ["/var/lib/szurubooru/data:/data"]
+    depends_on:
+      database: {condition: service_healthy}
+
+  database:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: szurubooru
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes: ["/var/lib/szurubooru/database:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "szurubooru", "-h", "localhost"]
+      interval: 2s
+      retries: 60
+
+configs:
+  settings:
+    content: |
+      name: "${SITE_NAME}"
+      domain: "${SITE_ADDRESS}"
+      secret: "${SITE_SECRET}"

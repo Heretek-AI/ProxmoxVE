@@ -1,0 +1,2 @@
+# All other settings are on the web page. After a change here: systemctl restart fenrus
+TZ=@TIMEZONE@

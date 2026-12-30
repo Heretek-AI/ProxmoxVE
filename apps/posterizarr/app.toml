@@ -1,0 +1,17 @@
+name = "posterizarr"
+title = "Posterizarr"
+summary = "Makes matching posters for everything in Plex, Jellyfin or Emby."
+homepage = "https://github.com/fscorrupt/posterizarr"
+category = "Media & Streaming"
+added = "2026-12-30"
+
+cores = 2
+memory = 2048  # MB
+disk = 16  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/posterizarr", "/var/lib/posterizarr"]
+check = "http:8000/"
+prepare = "/usr/bin/install -d -o 65534 -g 65534 /var/lib/posterizarr/config /var/lib/posterizarr/assets /var/lib/posterizarr/assetsbackup /var/lib/posterizarr/manualassets"  # the user it runs as
+patience = 180  # seconds
+after = "The page has no login until you turn on basicAuthEnabled in its settings."

@@ -1,0 +1,7 @@
+services:
+  fenrus:
+    image: revenz/fenrus:26.10@sha256:7728749bb98c3b0862c853ebf9f741d7e43fddcd84a1ddb8ac73d03ae9741f99
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    env_file: /etc/fenrus/env
+    volumes: ["/var/lib/fenrus:/app/data"]

@@ -1,16 +1,26 @@
 App,State,Why,Project,Old script,Request
+Bindery,Ready,,https://github.com/vavallee/bindery,,#1573
 CrossWatch,Ready,,https://github.com/cenodude/crosswatch,crosswatch,#500
+Fenrus,Ready,,https://github.com/revenz/fenrus,fenrus,#651
+Gerbera,Ready,,https://github.com/gerbera/gerbera,gerbera,#553
 Hickory DNS,Ready,,https://github.com/hickory-dns/hickory-dns,hickory-dns,
 libosmos,Ready,,https://github.com/mrsirg97-rgb/libosmos,libosmos,
+M3U Editor,Ready,,https://github.com/m3ue/m3u-editor,m3u-editor,#467
+Media Preview Generator,Ready,,https://github.com/stevezau/media_preview_generator,,#1371
 MyBibliotheca,Ready,,https://github.com/pickles4evaaaa/mybibliotheca,,#273
 NeXroll,Ready,,https://github.com/jflxcloud/nexroll,nexroll,#491
 OpenTodo,Ready,,https://github.com/opentodoapp/opentodo,,#1572
 OrbitPage,Ready,,https://github.com/paoloronco/orbitpage,orbitpage,#592
+Picsou,Ready,,https://github.com/picsou-finance/picsou-finance,,#1576
+Posterizarr,Ready,,https://github.com/fscorrupt/posterizarr,,#640
 Pulsarr,Ready,,https://github.com/jamcalli/pulsarr,pulsarr,#499
+Pydio Cells,Ready,,https://github.com/pydio/cells,pydio-cells-home,#541
 Speakr,Ready,,https://github.com/murtaza-nasir/speakr,speakr,#535
+szurubooru,Ready,,https://github.com/rr-/szurubooru,szurubooru,#557
 Traefik Manager,Ready,,https://github.com/chr0nzz/traefik-manager,traefik-manager,#550
 ViniPlay,Ready,,https://github.com/ardoviniandrea/viniplay,,#392
 VoidAuth,Ready,,https://github.com/voidauth/voidauth,voidauth,#482
+WPPConnect Server,Ready,,https://github.com/wppconnect-team/wppconnect-server,wppconnect,#91
 13 Foot Ladder (13ft),Waiting,ships a container setup,https://github.com/wasi-master/13ft,13-footladder,
 3proxy,Waiting,"ships a container build, setup to be written",https://github.com/3proxy/3proxy,3proxy,#561
 3X-UI (Xray-core server web panel),Waiting,ships a container setup,https://github.com/mhsanaei/3x-ui,,#1314
@@ -58,7 +68,6 @@ BeeCount Cloud,Waiting,ships a container setup,https://github.com/tnt-likely/bee
 BetterShift,Waiting,ships a container setup,https://github.com/pantelx/bettershift,bettershift,
 bewCloud,Waiting,ships a container setup,https://github.com/bewcloud/bewcloud,bewcloud,
 BigBlueButton,Waiting,ships a container setup,https://github.com/bigbluebutton/docker,bigbluebutton,#520
-Bindery,Waiting,"ships a container build, setup to be written",https://github.com/vavallee/bindery,,#1573
 Bluesky PDS,Waiting,ships a container setup,https://github.com/bluesky-social/pds,bluesky-pds,
 Bookshelf,Waiting,"ships a container build, setup to be written",https://github.com/pennydreadful/bookshelf,bookshelf,
 Brave Sync Server,Waiting,ships a container setup,https://github.com/brave/go-sync,brave-sync-server,#538
@@ -131,7 +140,6 @@ Explo,Waiting,ships a container setup,https://github.com/lumepart/explo,,#533
 Facet,Waiting,ships a container setup,https://github.com/ncoevoet/facet,,#1196
 farmOS,Waiting,ships a container setup,https://github.com/farmos/farmos,farmos,
 Faved,Waiting,ships a container setup,https://github.com/denho/faved,faved,
-Fenrus,Waiting,"ships a container build, setup to be written",https://github.com/revenz/fenrus,fenrus,#651
 Ferron,Waiting,"ships a container build, setup to be written",https://github.com/ferronweb/ferron,ferron,
 Fider,Waiting,ships a container setup,https://github.com/getfider/fider,fider,
 FileGator,Waiting,"ships a container build, setup to be written",https://github.com/filegator/filegator,filegator,
@@ -149,7 +157,6 @@ FusionPBX,Waiting,"ships a container build, setup to be written",https://github.
 GameHub Backlog,Waiting,ships a container setup,https://github.com/goncalojbsousa/gamehub-backlog,gamehub-backlog,
 GameVault,Waiting,ships a container setup,https://github.com/phalcode/gamevault-backend,gamevault,
 Gaseous Server,Waiting,ships a container setup,https://github.com/gaseous-project/gaseous-server,gaseous-server,
-Gerbera,Waiting,"ships a container build, setup to be written",https://github.com/gerbera/gerbera,gerbera,#553
 Git-backed wiki server,Waiting,"ships a container build, setup to be written",https://github.com/gollum/gollum,,#1253
 Glass Keep,Waiting,"ships a container build, setup to be written",https://github.com/nikunjsingh93/react-glass-keep,glass-keep,
 GNS3-Server,Waiting,"ships a container build, setup to be written",https://github.com/gns3/gns3-gui,,#258
@@ -216,7 +223,6 @@ LightRAG,Waiting,ships a container setup,https://github.com/hkuds/lightrag,light
 Lightspeed,Waiting,ships a container setup,https://github.com/smartcomputer-ai/lightspeed,,#1111
 Linger,Waiting,ships a container setup,https://github.com/simplexai-labs/linger,,#1336
 Linux Malware Detect,Waiting,"ships a container build, setup to be written",https://github.com/rfxn/linux-malware-detect,linux-malware-detect,
-LiteLLM,Waiting,ships a container setup,https://github.com/berriai/litellm,,#1434
 LittleLink,Waiting,ships a container setup,https://github.com/sethcottle/littlelink,littlelink,
 LLM Gateway,Waiting,ships a container setup,https://github.com/theopenco/llmgateway,llm-gateway llmgateway,
 Local Deep Research,Waiting,ships a container setup,https://github.com/learningcircuit/local-deep-research,local-deep-research,
@@ -228,7 +234,6 @@ LoopForge,Waiting,ships a container setup,https://github.com/tencent/loopforge,,
 Loops,Waiting,ships a container setup,https://github.com/joinloops/loops-server,loops,
 LootScraper,Waiting,"ships a container build, setup to be written",https://github.com/eikowagenknecht/lootscraper,lootscraper,
 Lopaka,Waiting,ships a container setup,https://github.com/sbrin/lopaka,,#558
-M3U Editor,Waiting,ships a container setup,https://github.com/m3ue/m3u-editor,m3u-editor,#467
 Mailu,Waiting,ships a container setup,https://github.com/mailu/mailu,mailu,
 Maity,Waiting,ships a container setup,https://github.com/oliver-zehentleitner/maity,,#1113
 Maloja,Waiting,ships a container setup,https://github.com/krateng/maloja,maloja,
@@ -237,7 +242,6 @@ MausBot,Waiting,ships a container setup,https://github.com/milind-soni/openmausb
 Mautic,Waiting,ships a container setup,https://github.com/mautic/mautic,mautic,
 MCPHub,Waiting,ships a container setup,https://github.com/samanhappy/mcphub,mcphub,
 MediaCMS,Waiting,ships a container setup,https://github.com/mediacms-io/mediacms,mediacms,#583
-mediapreviewgenerator,Waiting,ships a container setup,https://github.com/stevezau/media_preview_generator,,#1371
 MediathekViewWeb,Waiting,ships a container setup,https://github.com/mediathekview/mediathekviewweb,mediathekviewweb,
 Mem0 self-hosted server,Waiting,ships a container setup,https://github.com/mem0ai/mem0,,#1225
 Memtly,Waiting,"ships a container build, setup to be written",https://github.com/memtly/memtly.community,memtly,
@@ -290,7 +294,6 @@ OpenAEV,Waiting,ships a container setup,https://github.com/openaev-platform/open
 OpenClaw,Waiting,ships a container setup,https://github.com/openclaw/openclaw,openclaw,
 OpenConnector,Waiting,ships a container setup,https://github.com/oomol-lab/open-connector,,#1174
 OpenCTI,Waiting,ships a container setup,https://github.com/opencti-platform/opencti,opencti,
-OpenCut,Left out,abandoned by its makers,https://github.com/opencut-app/opencut-classic,,
 OpenCVE,Waiting,ships a container setup,https://github.com/opencve/opencve,opencve,
 OpenFabriq,Waiting,ships a container setup,https://github.com/openfabriq/openfabriq,,#1114
 OpenHands,Waiting,ships a container setup,https://github.com/openhands/openhands,openhands,
@@ -326,7 +329,6 @@ PasteFerry (self-hosted signaling/TURN server + headless CLI),Waiting,ships a co
 PentAGI,Waiting,ships a container setup,https://github.com/vxcontrol/pentagi,pentagi,
 Personal Management System (PMS),Waiting,ships a container setup,https://github.com/volmarg/personal-management-system,,#1285
 PG Back Web,Waiting,ships a container setup,https://github.com/eduardolat/pgbackweb,pgbackweb,
-Picsou,Waiting,ships a container setup,https://github.com/picsou-finance/picsou-finance,,#1576
 Piler,Waiting,ships a container setup,https://github.com/jsuto/piler,piler,
 Pingvin Share X,Waiting,ships a container setup,https://github.com/smp46/pingvin-share-x,pingvin-share-x,
 Pipped,Waiting,"ships a container build, setup to be written",https://github.com/teampiped/piped,pipped,
@@ -335,7 +337,6 @@ Plausible,Waiting,"ships a container build, setup to be written",https://github.
 Podsync,Waiting,ships a container setup,https://github.com/mxpv/podsync,,#1209
 Pomerium,Waiting,ships a container setup,https://github.com/pomerium/pomerium,pomerium,
 Postal,Waiting,ships a container setup,https://github.com/postalserver/postal,postal,
-posterizarr,Waiting,ships a container setup,https://github.com/fscorrupt/posterizarr,,#640
 prefetcharr,Waiting,"ships a container build, setup to be written",https://github.com/p-hueber/prefetcharr,prefetcharr,
 PrestaShop,Waiting,ships a container setup,https://github.com/prestashop/prestashop,prestashop,
 pretix,Waiting,"ships a container build, setup to be written",https://github.com/pretix/pretix,pretix,
@@ -349,7 +350,6 @@ ProxMenux,Waiting,"ships a container build, setup to be written",https://github.
 PS3 NET Server,Waiting,"ships a container build, setup to be written",https://github.com/aldostools/ps3netsrv,ps3netsrv,
 Puter,Waiting,ships a container setup,https://github.com/heyputer/puter,puter,
 PuzzleSkills,Waiting,ships a container setup,https://github.com/puzzle/skills,,#480
-Pydio Cells Home,Waiting,ships a container setup,https://github.com/pydio/cells,pydio-cells-home,#541
 QuestDB,Waiting,"ships a container build, setup to be written",https://github.com/questdb/questdb,questdb,
 Quickwit,Waiting,ships a container setup,https://github.com/quickwit-oss/quickwit,,#1214
 Quivr,Waiting,ships a container setup,https://github.com/the-vibe-company/quivr,,#1215
@@ -364,7 +364,6 @@ RoboSats Client,Waiting,ships a container setup,https://github.com/robosats/robo
 Rocket.Chat,Waiting,ships a container setup,https://github.com/rocketchat/rocket.chat,rocketchat,
 Rotki,Waiting,"ships a container build, setup to be written",https://github.com/rotki/rotki,rotki,
 Rundeck,Waiting,ships a container setup,https://github.com/rundeck/rundeck,rundeck,
-Rybbit,Waiting,ships a container setup,https://github.com/rybbit-io/rybbit,rybbit,#249
 Sablier,Waiting,ships a container setup,https://github.com/sablierapp/sablier,,#1184
 SafeLine,Waiting,ships a container setup,https://github.com/chaitin/safeline,safeline safeline-waf,
 Saleor,Waiting,ships a container setup,https://github.com/saleor/saleor,saleor,
@@ -411,7 +410,6 @@ SuperPlane,Waiting,ships a container setup,https://github.com/superplanehq/super
 SuperTokens Core,Waiting,ships a container setup,https://github.com/supertokens/supertokens-core,,#1249
 SurrealDB,Waiting,ships a container setup,https://github.com/surrealdb/surrealdb,surrealdb,
 Switchyard,Waiting,ships a container setup,https://github.com/nvidia-nemo/switchyard,switchyard,
-szurubooru,Waiting,ships a container setup,https://github.com/rr-/szurubooru,szurubooru,#557
 T-Pot multi-honeypot platform,Waiting,ships a container setup,https://github.com/telekom-security/tpotce,,#1267 #505
 Tactical RMM,Waiting,ships a container setup,https://github.com/amidaware/tacticalrmm,tacticalrmm,
 Tares,Waiting,ships a container setup,https://github.com/glassflow/tares,,#1116
@@ -453,7 +451,6 @@ WireHole,Waiting,ships a container setup,https://github.com/iamstoxe/wirehole,,#
 Withings Sync,Waiting,"ships a container build, setup to be written",https://github.com/jaroslawhartman/withings-sync,withings-sync,
 World Monitor,Waiting,ships a container setup,https://github.com/koala73/worldmonitor,,#1127
 World Wide View,Waiting,ships a container setup,https://github.com/silvertakana/worldwideview,,#597
-WPPConnect Server,Waiting,ships a container setup,https://github.com/wppconnect-team/wppconnect-server,wppconnect,#91
 WYGIWYH,Waiting,ships a container setup,https://github.com/eitchtee/wygiwyh,wygiwyh,
 Xray proxy core server/client,Waiting,"ships a container build, setup to be written",https://github.com/xtls/xray-core,,#1230
 Yac Reader Library,Waiting,"ships a container build, setup to be written",https://github.com/yacreader/yacreader,yac-reader,
@@ -532,6 +529,7 @@ RIPE ATLAS software probe,Later,"no container setup, needs a download or build",
 RTL-433,Later,"no container setup, needs a download or build",https://github.com/merbanan/rtl_433,rtl-433 rtl433,
 rTorrent + ruTorrent,Later,"no container setup, needs a download or build",https://github.com/rakshasa/rtorrent,rtorrent,#159
 Ruach Studio,Later,needs a graphics card or is very large,https://github.com/igrbible/ruach_studio,,#1304
+Rybbit,Later,"login only works over https, so it needs a domain name first",https://github.com/rybbit-io/rybbit,rybbit,#249
 SeaFile,Later,"no container setup, needs a download or build",https://github.com/haiwen/seafile,seafile seafile-pro,
 Security Onion,Later,"no container setup, needs a download or build",https://github.com/security-onion-solutions/securityonion,security-onion,
 Strata,Later,needs a graphics card or is very large,https://github.com/niko1221/strata,strata,
@@ -584,6 +582,7 @@ ISC Kea DHCP,To check,project link not found automatically,,kea-dhcp,
 ISC Kea DHCP + Stork,To check,project link not found automatically,,isc-kea-dhcp-stork,
 ISC Stork,To check,project link not found automatically,,stork,
 Koha,To check,"still maintained, setup not looked at yet",https://github.com/koha-community/Koha,koha,
+LiteLLM,To check,"community-scripts removed it, find out why first",https://github.com/berriai/litellm,,#1434
 Minecraft Server,To check,project link not found automatically,,minecraft-server,
 MiniDash,To check,project link not found automatically,,minidash,
 Mopidy,To check,"still maintained, setup not looked at yet",https://github.com/mopidy/mopidy,mopidy,
@@ -684,6 +683,7 @@ oh-my-claudecode (OMC),Left out,"command-line tool, desktop program or library",
 Onedump (database backup/restore CLI),Left out,"command-line tool, desktop program or library",https://github.com/liweiyi88/onedump,,#1295
 Open Webui - Ollama,Left out,community-scripts has it: ollama,https://github.com/ollama/ollama,,#209
 OpenAdapt,Left out,"command-line tool, desktop program or library",https://github.com/openadaptai/openadapt,,#1348
+OpenCut,Left out,abandoned by its makers,https://github.com/opencut-app/opencut-classic,,
 OpenMontage,Left out,"command-line tool, desktop program or library",https://github.com/openmontageinc/openmontage,,#1328
 OpenSRE,Left out,"command-line tool, desktop program or library",https://github.com/tracer-cloud/opensre,,#1244
 OpenViking,Left out,community-scripts has it: openviking,https://github.com/volcengine/openviking,,

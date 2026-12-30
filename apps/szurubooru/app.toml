@@ -1,0 +1,17 @@
+name = "szurubooru"
+title = "szurubooru"
+summary = "A picture and video board where everything is found by tags."
+homepage = "https://github.com/rr-/szurubooru"
+category = "Media & Streaming"
+added = "2026-12-30"
+
+cores = 2
+memory = 2048  # MB
+disk = 32  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/szurubooru", "/var/lib/szurubooru"]
+check = "http:8080/"
+prepare = "/usr/bin/install -d -o 1000 -g 1000 /var/lib/szurubooru/data"  # the user it runs as
+patience = 180  # seconds
+after = "Open the page and register: the first account becomes the administrator."

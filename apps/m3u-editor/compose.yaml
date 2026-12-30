@@ -1,0 +1,30 @@
+services:
+  m3u-editor:
+    image: sparkison/m3u-editor:0.14.16@sha256:ddb34cd2e1f50268e44c27f26c6a9df7599592cf287115ca6e0ca91a65af2bd7
+    restart: unless-stopped
+    ports: ["36400:36400"]
+    env_file: /etc/m3u-editor/env
+    environment:
+      APP_PORT: 36400
+      ENABLE_POSTGRES: "true"  # the database, Redis and the stream proxy all run in this container
+      PG_DATABASE: m3ue
+      PG_USER: m3ue
+      PG_PASSWORD: ${DATABASE_PASSWORD}
+      DB_CONNECTION: pgsql
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_DATABASE: m3ue
+      DB_USERNAME: m3ue
+      DB_PASSWORD: ${DATABASE_PASSWORD}
+      REDIS_ENABLED: "true"
+      REDIS_HOST: localhost
+      REDIS_SERVER_PORT: 36790
+      REDIS_PASSWORD: ${PROXY_TOKEN}
+      M3U_PROXY_ENABLED: "true"
+      M3U_PROXY_HOST: localhost
+      M3U_PROXY_PORT: 38085
+      M3U_PROXY_TOKEN: ${PROXY_TOKEN}
+    volumes:
+      - /var/lib/m3u-editor/config:/var/www/config
+      - /var/lib/m3u-editor/database:/var/lib/postgresql/data
+      - /var/lib/m3u-editor/storage:/var/www/html/storage/app/public

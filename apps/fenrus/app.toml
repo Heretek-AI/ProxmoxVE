@@ -1,0 +1,16 @@
+name = "fenrus"
+title = "Fenrus"
+summary = "A start page for all your apps, with live information from each."
+homepage = "https://github.com/revenz/fenrus"
+category = "Dashboards & Frontends"
+added = "2026-12-30"
+
+cores = 1
+memory = 1024  # MB
+disk = 8  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/fenrus", "/var/lib/fenrus"]
+check = "http:3000/"
+patience = 120  # seconds
+after = "Open the page soon: the first person there picks how people log in and becomes the administrator."

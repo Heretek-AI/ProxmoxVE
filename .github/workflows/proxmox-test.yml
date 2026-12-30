@@ -17,8 +17,9 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run of the older one. All others run to the end.
 concurrency:
-  group: proxmox-${{ github.ref }}
+  group: proxmox-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

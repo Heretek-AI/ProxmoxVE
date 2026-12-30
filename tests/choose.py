@@ -19,7 +19,7 @@ def changes(base):
     if not re.fullmatch(r"[0-9a-f]{40}", base) or not base.strip("0"):
         return []
     paths = ["heretek.py", "apps", "tests", ".github/workflows/proxmox-test.yml"]
-    return subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD", "--", *paths],
+    return subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *paths],
                           text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()
 
 

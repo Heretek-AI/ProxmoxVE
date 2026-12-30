@@ -15,7 +15,10 @@ elif grep -q '^gpu = true' "$recipe" && [[ ! -e /dev/kfd ]]; then
   exec python3 -c 'import sys, tempfile, heretek; heretek.download(heretek.load(sys.argv[1]), tempfile.mkdtemp())' "$app"
 fi
 
-in_app() { pct exec "$id" -- sh -euc "$1"; }
+in_app() {
+  local command="$1"
+  pct exec "$id" -- sh -euc "$command"
+}
 
 # Give the version in the container another name, so that it gets updated once more.
 call_it_older() {
@@ -36,7 +39,8 @@ broken_copy() {
 }
 
 must_fail() {
-  if python3 "$1/heretek.py" update "$id"; then
+  local copy="$1"
+  if python3 "$copy/heretek.py" update "$id"; then
     echo "FAILED: a broken $app was reported as updated" && exit 1
   fi
   python3 heretek.py check "$id"

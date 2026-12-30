@@ -74,6 +74,19 @@ update deletes marker -> BENCH FAIL opentodo: data marker changed or disappeared
 
 The positive run also verified `NRestarts=0`, the settings hash for `/etc/opentodo/opentodo.env` before and after update, and absence of `docker`/`podman`.
 
+Final OpenTodo commit `5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0` on a fresh `qm rollback 159 clean`:
+
+```text
+$ bash tests/bench.sh opentodo 5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0
+Fetching community-scripts/core 450bcc04c112...
+Installing opentodo in container 100 (rootfs local-lvm, templates local)...
+Install checks passed.
+Reboot checks passed.
+Running the real update path...
+Update checks passed (version 1.34.0).
+BENCH PASS opentodo 5c28b0ecc2b28d24d29a7c2ae99f9f302f8af6c0
+```
+
 ### Scope maintenance rule
 
 The `scope` job in `heretek-script-test.yml` permits a trusted-author (`OWNER`, `MEMBER`, `COLLABORATOR`, or maintainer `BillyOutlast`) PR to skip the four-file check only when its diff touches no app paths (`ct/`, `install/`, or a per-app JSON file). Bot and external PRs keep the strict `tests/scope.py` check; any PR touching app files still runs it.

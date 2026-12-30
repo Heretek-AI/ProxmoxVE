@@ -1,0 +1,5 @@
+# All other settings are on the web page. After a change here: systemctl restart media-preview-generator
+TZ=@TIMEZONE@
+
+# What you log in with.
+WEB_AUTH_TOKEN=@SECRET@

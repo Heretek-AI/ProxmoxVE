@@ -1,0 +1,11 @@
+services:
+  wppconnect:
+    image: wppconnect/wppconnect-server:2.10.120@sha256:dfb12e1798c5f7a02a64b8c18d35efbedb9148abb34535fde32f8a9466b65d9c
+    restart: unless-stopped
+    ports: ["21465:21465"]
+    env_file: /etc/wppconnect/env
+    volumes:
+      - /var/lib/wppconnect/tokens:/usr/src/wpp-server/tokens
+      - /var/lib/wppconnect/browser:/usr/src/wpp-server/userDataDir
+      - /var/lib/wppconnect/uploads:/usr/src/wpp-server/uploads
+      - /var/lib/wppconnect/images:/usr/src/wpp-server/WhatsAppImages

@@ -1,0 +1,16 @@
+name = "pydio-cells"
+title = "Pydio Cells"
+summary = "Your own place to store and share files, for a family or a team."
+homepage = "https://github.com/pydio/cells"
+category = "Files & Downloads"
+added = "2026-12-30"
+
+cores = 2
+memory = 4096  # MB
+disk = 32  # GB
+
+# Your settings, then everything the app saves.
+data = ["/etc/pydio-cells", "/var/lib/pydio-cells"]
+check = "http:8080/"
+patience = 300  # seconds
+after = "Log in as admin. Your password: pct exec {container} -- grep ADMIN_PASSWORD /etc/pydio-cells/env"

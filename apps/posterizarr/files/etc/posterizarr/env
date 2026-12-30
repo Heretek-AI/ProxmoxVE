@@ -1,0 +1,5 @@
+# All other settings are on the web page. After a change here: systemctl restart posterizarr
+TZ=@TIMEZONE@
+
+# Times to run by itself, such as 02:30,14:30. "disabled" leaves that to the web page.
+RUN_TIME=disabled

@@ -1,0 +1,9 @@
+services:
+  gerbera:
+    image: gerbera/gerbera:3.4.0@sha256:91b237628d63b5d6fa04ab16d80d8039b2a0f572c6976dd23b15c1d7760f9471
+    restart: unless-stopped
+    network_mode: host  # players find it by broadcast, which Docker's own network blocks
+    env_file: /etc/gerbera/env
+    volumes:
+      - /var/lib/gerbera/config:/var/run/gerbera
+      - /var/lib/gerbera/media:/mnt/content:ro

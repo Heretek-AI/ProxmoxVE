@@ -1,0 +1,7 @@
+_version = 1
+
+[workflow]
+graph = "workflow.fabro"
+
+[run]
+goal = "Poll open ProxmoxVE pull requests, bench the next eligible app on VM 159, and publish the heretek-factory bench commit status."

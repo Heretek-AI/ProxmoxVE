@@ -102,3 +102,25 @@ The reusable runner needed the `storage.cfg` and UTC/TERM handling fixes above. 
 ### Scope maintenance rule
 
 The `scope` job in `heretek-script-test.yml` permits a trusted-author (`OWNER`, `MEMBER`, `COLLABORATOR`, or maintainer `BillyOutlast`) PR to skip the four-file check only when its diff touches no app paths (`ct/`, `install/`, or a per-app JSON file). Bot and external PRs keep the strict `tests/scope.py` check; any PR touching app files still runs it.
+
+## 2026-12-30 — M5 bench merge gate
+
+### Poller design
+
+Fabro automation API triggers take no per-run inputs and the GitHub webhook only acknowledges deliveries, so the bench workflow is also the poller:
+
+- `.fabro/workflows/bench/workflow.fabro` is a single script node (`python3 tests/fabro_bench.py run`, 20 minute timeout) with no LLM nodes.
+- `tests/fabro_bench.py` reads open non-draft PRs and commit statuses with a short-lived `heretek-factory` installation token, selects one waiting app PR, or posts a maintenance success for a trusted no-app PR.
+- A `bench-lock` status on fixed commit `bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa` prevents two runs from resetting VM 159 at once; pending locks and pending PR statuses expire after 30 minutes.
+- The helper fetches only the four app files from the PR head SHA, copies them plus main's `tests/bench.sh` to VM 159 after `testbench-reset`, runs the bench over SSH with a pinned VM 159 host key, and posts `bench` on that exact SHA. App failures post `failure`; transient infrastructure failures post `error` so the next poll retries.
+- Verification commands:
+
+```text
+$ python3 -m unittest discover -s tests
+Ran 38 tests in 0.017s
+OK
+
+$ fabro validate .fabro/workflows/bench/workflow.fabro
+Workflow: Bench (3 nodes, 2 edges)
+Validation: OK
+```

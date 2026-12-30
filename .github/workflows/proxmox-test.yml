@@ -5,6 +5,9 @@ name: Proxmox test
 # Guide: https://github.com/Heretek-AI/.github/blob/main/docs/proxmox-test.md
 
 on:
+  schedule:
+    - cron: "23 5 * * 1"  # weekly: apps also break when their makers change something
+  workflow_dispatch:
   push:
     branches: [main]
     paths: &paths [heretek.py, "apps/**", "tests/**", .github/workflows/proxmox-test.yml]

@@ -164,13 +164,25 @@ def decode_output(value: str | bytes | None) -> str:
     return value
 
 
+def latest_statuses(statuses: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    latest: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for status in statuses:
+        context = str(status.get("context") or "")
+        if context in seen:
+            continue
+        seen.add(context)
+        latest.append(status)
+    return latest
+
+
 def lock_is_active(
     statuses: Iterable[dict[str, Any]],
     app_id: int,
     now: datetime | None = None,
     stale_seconds: int = LOCK_STALE_SECONDS,
 ) -> bool:
-    for status in statuses:
+    for status in latest_statuses(statuses):
         context = str(status.get("context") or "")
         if not context.startswith(LOCK_CONTEXT_PREFIX):
             continue
@@ -191,7 +203,7 @@ def choose_lock_winner(
 ) -> str | None:
     """Pick the earliest fresh factory lock; context breaks timestamp ties."""
     contenders: list[tuple[str, str]] = []
-    for status in statuses:
+    for status in latest_statuses(statuses):
         context = str(status.get("context") or "")
         if not context.startswith(LOCK_CONTEXT_PREFIX):
             continue
@@ -381,15 +393,6 @@ class GitHub:
             f"/repos/{self.repo}/commits/{sha}/statuses?per_page=100",
         )
         return statuses if isinstance(statuses, list) else []
-
-    def combined_statuses(self, sha: str) -> list[dict[str, Any]]:
-        combined = self.request(
-            "GET",
-            f"/repos/{self.repo}/commits/{sha}/status",
-        )
-        if isinstance(combined, dict) and isinstance(combined.get("statuses"), list):
-            return combined["statuses"]
-        return []
 
     def post_status(self, sha: str, state: str, description: str) -> None:
         self.request(
@@ -645,7 +648,7 @@ def choose_candidate(client: GitHub, app_id: int) -> tuple[str, dict[str, Any] |
 
 
 def acquire_lock(client: GitHub, app_id: int) -> str | None:
-    if lock_is_active(client.combined_statuses(FIXED_LOCK_SHA), app_id):
+    if lock_is_active(client.commit_statuses(FIXED_LOCK_SHA), app_id):
         return None
     now = datetime.now(timezone.utc)
     nonce = secrets.token_hex(4)
@@ -653,7 +656,7 @@ def acquire_lock(client: GitHub, app_id: int) -> str | None:
     client.post_lock(context, "pending", f"lock {nonce}")
     if LOCK_SETTLE_SECONDS > 0:
         time.sleep(LOCK_SETTLE_SECONDS)
-    winner = choose_lock_winner(client.combined_statuses(FIXED_LOCK_SHA), app_id)
+    winner = choose_lock_winner(client.commit_statuses(FIXED_LOCK_SHA), app_id)
     if winner != context:
         try:
             client.post_lock(context, "success", "withdrawn")
@@ -664,7 +667,7 @@ def acquire_lock(client: GitHub, app_id: int) -> str | None:
 
 
 def process(client: GitHub, app_id: int) -> int:
-    if lock_is_active(client.combined_statuses(FIXED_LOCK_SHA), app_id):
+    if lock_is_active(client.commit_statuses(FIXED_LOCK_SHA), app_id):
         log("bench-lock is active; skipping")
         return 0
     action, pr, slug, reason = choose_candidate(client, app_id)

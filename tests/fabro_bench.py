@@ -577,6 +577,20 @@ def reset_vm() -> None:
         raise BenchError(f"testbench-reset exited {reset.returncode}: {tail.strip()}")
 
 
+def interpret_bench_result(
+    returncode: int, stdout: str, stderr: str, slug: str, sha: str
+) -> tuple[bool, str]:
+    full = stdout + stderr
+    if returncode == 0 and f"BENCH PASS {slug} {sha}" in stdout:
+        return True, f"BENCH PASS {slug} {sha[:12]}"
+    if "BENCH FAIL" in full:
+        return False, extract_failure(full)
+    tail = full.strip()[-500:]
+    if returncode == 255:
+        raise BenchError(f"SSH to VM 159 failed: {tail}")
+    raise BenchError(f"bench exited {returncode} without a result line: {tail}")
+
+
 def run_bench_on_vm(
     ssh_env: dict[str, str],
     known_hosts: Path,
@@ -600,15 +614,9 @@ def run_bench_on_vm(
     except OSError as exc:
         raise BenchError(f"could not SSH to VM 159: {exc}") from exc
 
-    output = (completed.stdout + completed.stderr)[-MAX_LOG_CHARS:]
-    log(output)
-    if completed.returncode == 255:
-        raise BenchError(f"SSH to VM 159 failed: {output.strip()[-500:]}")
-    if completed.returncode == 0 and f"BENCH PASS {slug} {sha}" in completed.stdout:
-        return True, f"BENCH PASS {slug} {sha[:12]}"
-    if "BENCH FAIL" in output:
-        return False, extract_failure(output)
-    raise BenchError(f"bench exited {completed.returncode} without a result line: {output.strip()[-500:]}")
+    full_output = completed.stdout + completed.stderr
+    log(full_output[-MAX_LOG_CHARS:])
+    return interpret_bench_result(completed.returncode, completed.stdout, completed.stderr, slug, sha)
 
 
 def choose_candidate(client: GitHub, app_id: int) -> tuple[str, dict[str, Any] | None, str | None, str]:

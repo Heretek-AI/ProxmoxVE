@@ -189,6 +189,24 @@ class TestTextHelpers(unittest.TestCase):
         self.assertEqual(fb.decode_output(b"abc\xff"), "abc\ufffd")
         self.assertEqual(fb.decode_output("ok"), "ok")
 
+    def test_interpret_bench_failure_before_large_diagnostics(self) -> None:
+        sha = "a" * 40
+        stdout = f"BENCH FAIL demo: marker gone\n--- diagnostics ---\n{'log line\n' * 3000}"
+        passed, summary = fb.interpret_bench_result(1, stdout, "", "demo", sha)
+        self.assertFalse(passed)
+        self.assertEqual(summary, "BENCH FAIL demo: marker gone")
+
+    def test_interpret_bench_pass_requires_exact_line(self) -> None:
+        sha = "b" * 40
+        self.assertEqual(
+            fb.interpret_bench_result(0, f"BENCH PASS demo {sha}\n", "", "demo", sha),
+            (True, f"BENCH PASS demo {sha[:12]}"),
+        )
+
+    def test_interpret_ssh_failure_is_infra_error(self) -> None:
+        with self.assertRaises(fb.BenchError):
+            fb.interpret_bench_result(255, "", "Connection refused", "demo", "c" * 40)
+
 
 if __name__ == "__main__":
     unittest.main()

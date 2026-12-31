@@ -47,7 +47,7 @@
   ],
   "bench": {
     "protocol": "http",
-    "path": "/no-such-page",
+    "path": "/api/no-such-endpoint",
     "expect": "OpenTodo",
     "data_dir": "/var/lib/opentodo",
     "service": "opentodo",

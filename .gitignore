@@ -46,3 +46,6 @@ frontend/.next/
 frontend/out/
 heretek/factory/.env
 *.tsbuildinfo
+
+# Local Claude Code overrides (never synced by fleet-sync)
+.claude/settings.local.json

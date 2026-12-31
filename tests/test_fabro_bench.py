@@ -102,6 +102,11 @@ class TestStatusRules(unittest.TestCase):
         tie = status("bench-lock-20261230-aaaa", "pending", 5)
         self.assertEqual(fb.choose_lock_winner([older, tie], APP_ID, NOW), "bench-lock-20261230-aaaa")
 
+    def test_released_context_history_is_not_active(self) -> None:
+        released = status("bench-lock-20261230-aaaa", "success", 5)
+        old_pending = status("bench-lock-20261230-aaaa", "pending", 10)
+        self.assertFalse(fb.lock_is_active([released, old_pending], APP_ID, NOW))
+
 
 class FakeClient:
     def __init__(self, prs, files, statuses):

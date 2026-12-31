@@ -1,0 +1,9 @@
+digraph Bench {
+    graph [on_failure="exit"]
+
+    start [shape=Mdiamond, label="Start"]
+    run_bench [label="Poll and bench pull request", shape=parallelogram, script="python3 tests/fabro_bench.py run", timeout="20m", max_retries=0]
+    exit [shape=Msquare, label="Exit"]
+
+    start -> run_bench -> exit
+}

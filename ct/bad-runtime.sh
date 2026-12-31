@@ -7,7 +7,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/OpenTodoApp/OpenTodo
 
-APP="Bad Runtime"
+APP="bad-runtime"
 var_tags="${var_tags:-tasks;todo}"
 var_cpu="${var_cpu:-1}"
 var_ram="${var_ram:-512}"

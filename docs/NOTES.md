@@ -124,3 +124,18 @@ $ fabro validate .fabro/workflows/bench/workflow.fabro
 Workflow: Bench (3 nodes, 2 edges)
 Validation: OK
 ```
+
+### Verified setup and gate
+
+- Fabro vault now has token secrets `PVE_TOKEN`, `PVE_CA`, `BENCH_SSH_KEY`, `HERETEK_FACTORY_APP_KEY`; only the `bench` environment has env entries (`agent.env` stayed empty). `BENCH_KNOWN_HOSTS` pins VM 159's Ed25519 host key.
+- Automation `bench` uses environment `bench`, target `Heretek-AI/ProxmoxVE` branch `main`, workflow `bench`, and `workflow_source` branch `main`; triggers are API `manual` and schedule `poll` (`*/5 * * * *`).
+- First API run posted `bench` success `maintenance PR #1571; no app bench needed` as `heretek-factory[bot]`; the next API run was a no-op. Scheduled run `01MB54MQ1QB8ENG4JWT2BWSB2S` (trigger `poll`) succeeded with `no eligible pull request`.
+- Ruleset `25930375` now requires `Static gates`, `ShellCheck PR-changed scripts`, `typos (lefthook, pinned)`, `CodeQL`, `bench` (integration `6470136`), `proxmox-test`, `scope`, and `style`, with `strict_required_status_checks_policy: false` and empty bypass actors.
+- Controlled PR results (all closed after proof):
+  - #1600 `bad-runtime`: `bench` failure `BENCH FAIL bad-runtime: container runtime found in container`; `BLOCKED`.
+  - #1602 `bad-page`: `bench` failure `BENCH FAIL bad-page: http probe failed for 10.10.10.187:8080/api/no-such-endpoint`; `BLOCKED`.
+  - #1603 `bad-data`: `bench` failure `BENCH FAIL bad-data: data marker changed or disappeared during update`; `BLOCKED`.
+  - #1605 `bad-scope`: `bench` success `BENCH PASS bad-scope ab832efdd83a`, `scope` failed; `BLOCKED`.
+  - #1606 `bench-good`: a forged `bench` success from `BillyOutlast` left every other check green but `mergeStateStatus: BLOCKED`; after the factory posted `BENCH PASS bench-good 53a8b2a508aa`, `mergeStateStatus: CLEAN`.
+- Poller fixes during the gate: #1601 read creator-bearing status history for locks; #1604 parsed `BENCH FAIL` before truncating diagnostics. Current unit count after those fixes: 45 tests passing.
+- `[run.pull_request] auto_merge` remains off; M6's build workflow enables it only after this proof.

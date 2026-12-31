@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -29,9 +30,11 @@ REPO = "Heretek-AI/ProxmoxVE"
 VM159_IP = "10.99.10.20"
 FIXED_LOCK_SHA = "bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa"
 BENCH_CONTEXT = "bench"
-LOCK_CONTEXT = "bench-lock"
+LOCK_CONTEXT_PREFIX = "bench-lock-"
 LOCK_STALE_SECONDS = 30 * 60
 PENDING_STALE_SECONDS = 30 * 60
+ERROR_RETRY_BACKOFF_SECONDS = 10 * 60
+LOCK_SETTLE_SECONDS = int(os.environ.get("BENCH_LOCK_SETTLE_SECONDS", "10"))
 MAINTAINER_LOGIN = "BillyOutlast"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 SHARED_JSON = {"metadata.json", "versions.json", "github-versions.json", "status.json"}
@@ -153,13 +156,12 @@ def creator_is_factory(status: dict[str, Any], app_id: int) -> bool:
     return creator.get("id") == app_id or login_ok
 
 
-def latest_context_status(
-    statuses: Iterable[dict[str, Any]], context: str
-) -> dict[str, Any] | None:
-    for status in statuses:
-        if status.get("context") == context:
-            return status
-    return None
+def decode_output(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return value
 
 
 def lock_is_active(
@@ -168,12 +170,40 @@ def lock_is_active(
     now: datetime | None = None,
     stale_seconds: int = LOCK_STALE_SECONDS,
 ) -> bool:
-    lock = latest_context_status(statuses, LOCK_CONTEXT)
-    if lock is None or not creator_is_factory(lock, app_id):
-        return False
-    if lock.get("state") != "pending":
-        return False
-    return age_seconds(lock.get("updated_at"), now) < stale_seconds
+    for status in statuses:
+        context = str(status.get("context") or "")
+        if not context.startswith(LOCK_CONTEXT_PREFIX):
+            continue
+        if not creator_is_factory(status, app_id):
+            continue
+        if status.get("state") != "pending":
+            continue
+        if age_seconds(status.get("updated_at"), now) < stale_seconds:
+            return True
+    return False
+
+
+def choose_lock_winner(
+    statuses: Iterable[dict[str, Any]],
+    app_id: int,
+    now: datetime | None = None,
+    stale_seconds: int = LOCK_STALE_SECONDS,
+) -> str | None:
+    """Pick the earliest fresh factory lock; context breaks timestamp ties."""
+    contenders: list[tuple[str, str]] = []
+    for status in statuses:
+        context = str(status.get("context") or "")
+        if not context.startswith(LOCK_CONTEXT_PREFIX):
+            continue
+        if not creator_is_factory(status, app_id) or status.get("state") != "pending":
+            continue
+        if age_seconds(status.get("updated_at"), now) >= stale_seconds:
+            continue
+        stamp = str(status.get("updated_at") or status.get("created_at") or "")
+        contenders.append((stamp, context))
+    if not contenders:
+        return None
+    return min(contenders)[1]
 
 
 def bench_status_decision(
@@ -196,6 +226,8 @@ def bench_status_decision(
                 return "pending"
             return "retry"
         if state == "error":
+            if age_seconds(status.get("updated_at"), now) < ERROR_RETRY_BACKOFF_SECONDS:
+                return "pending"
             return "retry"
     return "retry"
 
@@ -350,6 +382,15 @@ class GitHub:
         )
         return statuses if isinstance(statuses, list) else []
 
+    def combined_statuses(self, sha: str) -> list[dict[str, Any]]:
+        combined = self.request(
+            "GET",
+            f"/repos/{self.repo}/commits/{sha}/status",
+        )
+        if isinstance(combined, dict) and isinstance(combined.get("statuses"), list):
+            return combined["statuses"]
+        return []
+
     def post_status(self, sha: str, state: str, description: str) -> None:
         self.request(
             "POST",
@@ -361,13 +402,13 @@ class GitHub:
             },
         )
 
-    def post_lock(self, state: str, description: str) -> None:
+    def post_lock(self, context: str, state: str, description: str) -> None:
         self.request(
             "POST",
             f"/repos/{self.repo}/statuses/{FIXED_LOCK_SHA}",
             {
                 "state": state,
-                "context": LOCK_CONTEXT,
+                "context": context,
                 "description": truncate_description(description),
             },
         )
@@ -551,7 +592,7 @@ def run_bench_on_vm(
             timeout=720,
         )
     except subprocess.TimeoutExpired as exc:
-        output = ((exc.stdout or "") + (exc.stderr or ""))[-MAX_LOG_CHARS:]
+        output = (decode_output(exc.stdout) + decode_output(exc.stderr))[-MAX_LOG_CHARS:]
         return False, f"bench timed out on VM 159\n{output}"
     except OSError as exc:
         raise BenchError(f"could not SSH to VM 159: {exc}") from exc
@@ -603,15 +644,27 @@ def choose_candidate(client: GitHub, app_id: int) -> tuple[str, dict[str, Any] |
     return "none", None, None, ""
 
 
-def acquire_lock(client: GitHub, app_id: int) -> bool:
-    if lock_is_active(client.commit_statuses(FIXED_LOCK_SHA), app_id):
-        return False
-    client.post_lock("pending", "bench runner active")
-    return True
+def acquire_lock(client: GitHub, app_id: int) -> str | None:
+    if lock_is_active(client.combined_statuses(FIXED_LOCK_SHA), app_id):
+        return None
+    now = datetime.now(timezone.utc)
+    nonce = secrets.token_hex(4)
+    context = f"{LOCK_CONTEXT_PREFIX}{now:%Y%m%d}-{nonce}"
+    client.post_lock(context, "pending", f"lock {nonce}")
+    if LOCK_SETTLE_SECONDS > 0:
+        time.sleep(LOCK_SETTLE_SECONDS)
+    winner = choose_lock_winner(client.combined_statuses(FIXED_LOCK_SHA), app_id)
+    if winner != context:
+        try:
+            client.post_lock(context, "success", "withdrawn")
+        except Exception as exc:
+            log(f"warning: could not withdraw losing lock {context}: {exc}")
+        return None
+    return context
 
 
 def process(client: GitHub, app_id: int) -> int:
-    if lock_is_active(client.commit_statuses(FIXED_LOCK_SHA), app_id):
+    if lock_is_active(client.combined_statuses(FIXED_LOCK_SHA), app_id):
         log("bench-lock is active; skipping")
         return 0
     action, pr, slug, reason = choose_candidate(client, app_id)
@@ -620,18 +673,27 @@ def process(client: GitHub, app_id: int) -> int:
         return 0
     number = int(pr["number"])
     sha = str((pr.get("head") or {}).get("sha") or "")
-    if action == "maintenance":
-        client.post_status(sha, "success", f"maintenance PR #{number}; no app bench needed")
-        log(f"posted maintenance bench success for PR #{number}")
-        return 0
-    if action == "invalid":
+    if action in {"maintenance", "invalid"}:
+        current = client.request("GET", f"/repos/{client.repo}/pulls/{number}")
+        if (
+            not isinstance(current, dict)
+            or current.get("state") != "open"
+            or str((current.get("head") or {}).get("sha") or "") != sha
+        ):
+            log(f"PR #{number} head moved after selection; skipping")
+            return 0
+        if action == "maintenance":
+            client.post_status(sha, "success", f"maintenance PR #{number}; no app bench needed")
+            log(f"posted maintenance bench success for PR #{number}")
+            return 0
         client.post_status(sha, "failure", f"invalid app PR: {reason}")
         log(f"posted invalid app failure for PR #{number}: {reason}")
         return 0
     if not slug:
         raise BenchError("bench action selected without an app slug")
-    if not acquire_lock(client, app_id):
-        log("bench-lock acquired by another run; skipping")
+    lock_context = acquire_lock(client, app_id)
+    if lock_context is None:
+        log("bench-lock was acquired by another run; skipping")
         return 0
     pending_posted = False
     try:
@@ -678,9 +740,9 @@ def process(client: GitHub, app_id: int) -> int:
         raise
     finally:
         try:
-            client.post_lock("success", "released")
+            client.post_lock(lock_context, "success", "released")
         except Exception as exc:
-            log(f"warning: could not release bench-lock: {exc}")
+            log(f"warning: could not release bench-lock {lock_context}: {exc}")
 
 
 def main(argv: list[str]) -> int:

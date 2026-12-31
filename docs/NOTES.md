@@ -111,8 +111,8 @@ Fabro automation API triggers take no per-run inputs and the GitHub webhook only
 
 - `.fabro/workflows/bench/workflow.fabro` is a single script node (`python3 tests/fabro_bench.py run`, 20 minute timeout) with no LLM nodes.
 - `tests/fabro_bench.py` reads open non-draft PRs and commit statuses with a short-lived `heretek-factory` installation token, selects one waiting app PR, or posts a maintenance success for a trusted no-app PR.
-- A `bench-lock` status on fixed commit `bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa` prevents two runs from resetting VM 159 at once; pending locks and pending PR statuses expire after 30 minutes.
-- The helper fetches only the four app files from the PR head SHA, copies them plus main's `tests/bench.sh` to VM 159 after `testbench-reset`, runs the bench over SSH with a pinned VM 159 host key, and posts `bench` on that exact SHA. App failures post `failure`; transient infrastructure failures post `error` so the next poll retries.
+- The helper fetches only the four app files from the PR head SHA, copies them plus main's `tests/bench.sh` to VM 159 after `testbench-reset`, runs the bench over SSH with a pinned VM 159 host key, and posts `bench` on that exact SHA. App failures post `failure`; transient infrastructure failures post `error` with a 10 minute retry backoff so later PRs still progress.
+- VM 159 serialization uses one unique factory status context per acquisition (`bench-lock-<date>-<nonce>`) on fixed commit `bcfbab8ab1baee7c7b62d46a93d5cb75fd1d0daa`. After a 10 second settle window, the earliest fresh pending lock wins, ties break by context name, losers withdraw, and a winner only releases its own context. Pending locks and PR pending statuses expire after 30 minutes; each context holds at most two statuses, avoiding GitHub's 1,000-entry per-SHA/context cap.
 - Verification commands:
 
 ```text

@@ -75,18 +75,32 @@ class TestStatusRules(unittest.TestCase):
         self.assertEqual(fb.bench_status_decision([status("bench", "pending", 5)], APP_ID, NOW), "pending")
         self.assertEqual(fb.bench_status_decision([status("bench", "pending", 45)], APP_ID, NOW), "retry")
 
-    def test_error_is_retryable(self) -> None:
-        self.assertEqual(fb.bench_status_decision([status("bench", "error", 5)], APP_ID, NOW), "retry")
+    def test_error_backs_off_before_retry(self) -> None:
+        self.assertEqual(fb.bench_status_decision([status("bench", "error", 5)], APP_ID, NOW), "pending")
+        self.assertEqual(fb.bench_status_decision([status("bench", "error", 15)], APP_ID, NOW), "retry")
 
     def test_ignores_other_contexts(self) -> None:
         self.assertEqual(fb.bench_status_decision([status("scope", "failure", 5)], APP_ID, NOW), "retry")
 
     def test_lock_active_only_for_fresh_factory_pending(self) -> None:
-        self.assertTrue(fb.lock_is_active([status("bench-lock", "pending", 5)], APP_ID, NOW))
-        self.assertFalse(fb.lock_is_active([status("bench-lock", "pending", 45)], APP_ID, NOW))
-        self.assertFalse(fb.lock_is_active([status("bench-lock", "success", 5)], APP_ID, NOW))
-        forged = [status("bench-lock", "pending", 5, {"id": 1, "login": "BillyOutlast"})]
+        ctx = "bench-lock-20261230-abcd1234"
+        self.assertTrue(fb.lock_is_active([status(ctx, "pending", 5)], APP_ID, NOW))
+        self.assertFalse(fb.lock_is_active([status(ctx, "pending", 45)], APP_ID, NOW))
+        self.assertFalse(fb.lock_is_active([status(ctx, "success", 5)], APP_ID, NOW))
+        forged = [status(ctx, "pending", 5, {"id": 1, "login": "BillyOutlast"})]
         self.assertFalse(fb.lock_is_active(forged, APP_ID, NOW))
+
+    def test_forged_newer_lock_does_not_hide_factory_lock(self) -> None:
+        factory = status("bench-lock-20261230-aaaa", "pending", 5)
+        forged = status("bench-lock-20261230-bbbb", "pending", 1, {"id": 1, "login": "BillyOutlast"})
+        self.assertTrue(fb.lock_is_active([forged, factory], APP_ID, NOW))
+
+    def test_lock_winner_earliest_then_context_tiebreak(self) -> None:
+        older = status("bench-lock-20261230-bbbb", "pending", 5)
+        newer = status("bench-lock-20261230-aaaa", "pending", 2)
+        self.assertEqual(fb.choose_lock_winner([newer, older], APP_ID, NOW), "bench-lock-20261230-bbbb")
+        tie = status("bench-lock-20261230-aaaa", "pending", 5)
+        self.assertEqual(fb.choose_lock_winner([older, tie], APP_ID, NOW), "bench-lock-20261230-aaaa")
 
 
 class FakeClient:
@@ -164,6 +178,11 @@ class TestTextHelpers(unittest.TestCase):
         encoded = base64.b64encode(pem.encode()).decode()
         self.assertEqual(fb.normalize_text_secret(encoded).strip(), pem)
         self.assertEqual(fb.normalize_text_secret("a\\nb").strip(), "a\nb")
+
+    def test_decode_output_handles_bytes_and_none(self) -> None:
+        self.assertEqual(fb.decode_output(None), "")
+        self.assertEqual(fb.decode_output(b"abc\xff"), "abc\ufffd")
+        self.assertEqual(fb.decode_output("ok"), "ok")
 
 
 if __name__ == "__main__":

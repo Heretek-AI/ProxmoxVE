@@ -1,0 +1,56 @@
+{
+  "name": "Bad Page",
+  "slug": "bad-page",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-30",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/OpenTodoApp/OpenTodo/blob/main/docs/self-hosting/linux-packages.md",
+  "website": "https://open-todo.app",
+  "logo": "https://raw.githubusercontent.com/OpenTodoApp/OpenTodo/main/brand/svg/mark-colour.svg",
+  "config_path": "/etc/opentodo/opentodo.env",
+  "description": "Bad Page test fixture for the bench gate.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opentodo.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open Todo has no default account. Open http://<IP>:8080 and enter the one-time setup code printed in the service log (`journalctl -u opentodo | grep setup_code`) to create the owner account.",
+      "type": "info"
+    },
+    {
+      "text": "Settings live in /etc/opentodo/opentodo.env and data lives in /var/lib/opentodo. The installer sets OPENTODO_ADDR=:8080 so the service listens on the container interface.",
+      "type": "info"
+    },
+    {
+      "text": "OpenTodo serves plain HTTP on port 8080. Put it behind an HTTPS reverse proxy before exposing it outside a trusted network.",
+      "type": "warning"
+    }
+  ],
+  "bench": {
+    "protocol": "http",
+    "path": "/no-such-page",
+    "expect": "OpenTodo",
+    "data_dir": "/var/lib/opentodo",
+    "service": "opentodo",
+    "settings": "/etc/opentodo/opentodo.env"
+  }
+}
